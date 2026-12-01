@@ -18,7 +18,7 @@ jobs:
       matrix:
         php: ['8.2', '8.3', '8.4', '8.5']
     env:
-      COMPOSER_ROOT_VERSION: 1.x-dev
+      COMPOSER_ROOT_VERSION: 2.x-dev
 
     steps:
       - uses: actions/checkout@v4
@@ -35,8 +35,50 @@ jobs:
       - name: Validate Composer manifest
         run: composer validate --strict
 
+      # Remove this checkout and repository once a stable Unitary release supports Blunder 2.
+      - name: Check out a Blunder 2-compatible Unitary revision
+        uses: actions/checkout@v4
+        with:
+          repository: MaplePHP/Unitary
+          ref: e9d8458eda527c6630087b55ebd96822597eba1a
+          path: .ci-unitary
+          persist-credentials: false
+
+      - name: Make the Unitary candidate available to Composer
+        run: |
+          mv .ci-unitary "$RUNNER_TEMP/blunder-unitary"
+          repository=$(php <<'PHP'
+          <?php
+          echo json_encode([
+              "type" => "path",
+              "url" => getenv("RUNNER_TEMP") . "/blunder-unitary",
+              "canonical" => true,
+              "options" => ["versions" => ["maplephp/unitary" => "3.x-dev"]],
+          ], JSON_THROW_ON_ERROR);
+          PHP
+          )
+          composer config repositories.unitary-candidate --json "$repository"
+
       - name: Install dependencies
         run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Verify the Blunder and Unitary source paths
+        run: |
+          php <<'PHP'
+          <?php
+          require "vendor/autoload.php";
+          $expected = [
+              MaplePHP\Blunder\Run::class => "src/Run.php",
+              MaplePHP\Unitary\Unit::class => getenv("RUNNER_TEMP") . "/blunder-unitary/src/Unit.php",
+          ];
+          foreach ($expected as $class => $file) {
+              $loaded = (new ReflectionClass($class))->getFileName();
+              if ($loaded === false || realpath($loaded) !== realpath($file)) {
+                  file_put_contents("php://stderr", "$class loaded from $loaded. Expected $file.\n");
+                  exit(1);
+              }
+          }
+          PHP
 
       - name: Run test suite
         env:
