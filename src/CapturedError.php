@@ -32,6 +32,7 @@ final readonly class CapturedError
     /**
      * Snapshot the prepared body after listeners have had a chance to write to it.
      * @return self Result with the current response bytes and a rewound stream.
+     * @throws \RuntimeException If the prepared body cannot be rewound or read.
      * @internal
      */
     public function refreshBody(): self

@@ -25,22 +25,23 @@ use Psr\Http\Message\StreamInterface;
 interface HttpMessagingInterface
 {
     /**
-     * Get PSR response
-     * @return ResponseInterface
+     * Access the current PSR-7 response.
+     * @return ResponseInterface Response associated with the error context.
      */
     public function response(): ResponseInterface;
 
     /**
-     * Get PSR request
-     * @return ServerRequestInterface
+     * Access the current PSR-7 request.
+     * @return ServerRequestInterface Request associated with the error context.
      */
     public function request(): ServerRequestInterface;
 
     /**
-     * Inherit or create new stream instance from PSR-7
-     * @param mixed|null $stream
-     * @param string $permission
-     * @return StreamInterface
+     * Open a stream or return the current response body.
+     * @param mixed|null $stream Source accepted by the stream implementation, or null to use the response body.
+     * @param string $permission Open mode used for a supplied source. The default is r+.
+     * @return StreamInterface The stream for the supplied source or the response body.
+     * @throws \RuntimeException If the implementation cannot open the supplied source.
      */
     public function stream(mixed $stream = null, string $permission = "r+"): StreamInterface;
 }

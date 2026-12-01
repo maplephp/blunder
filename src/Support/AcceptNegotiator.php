@@ -152,8 +152,7 @@ final class AcceptNegotiator
     /**
      * Find the controlling media range and rank an offered representation.
      * @param string $mediaType One supported representation.
-     * @param array<int, array{type: string, subtype: string, quality: int, parameters: array<string, string>}> $ranges
-     *     Valid ranges indexed by their position in the Accept field.
+     * @param array<int, array{type: string, subtype: string, quality: int, parameters: array<string, string>}> $ranges Parsed ranges keyed by client order.
      * @return array{int, int, int, int}|null Quality, specificity, matched parameter count, and reverse client order.
      *     Null means this representation is unacceptable.
      */

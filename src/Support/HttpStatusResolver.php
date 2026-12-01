@@ -22,6 +22,7 @@ final class HttpStatusResolver
      * @param Throwable $error Top-level exception, which may implement the HTTP status contract.
      * @param int $originalStatus Status of the configured response.
      * @return int The first valid 4xx or 5xx status, or 500 when neither supplies one.
+     * @throws Throwable If the exception's status provider fails.
      */
     public static function resolve(Throwable $error, int $originalStatus): int
     {

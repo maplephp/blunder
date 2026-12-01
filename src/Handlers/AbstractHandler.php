@@ -78,11 +78,9 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     private static bool $rendering = false;
 
     /**
-     * Sets the exit code to be used when an error occurs.
-     * If you want Blunder to trigger a specific exit code on error,
-     * specify the code using this method.
+     * Configure the process status for an error report that terminates execution.
      *
-     * @param int|bool|null $code The exit code to use.
+     * @param int|bool|null $code Integer process status, true for 1, or null or false to disable explicit exit.
      * @return $this
      */
     #[\Override]
@@ -116,8 +114,8 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * Will enable trance lines
-     * @param bool $enable
+     * Show or hide stack traces in diagnostic reports.
+     * @param bool $enable True to include trace frames, false to omit them.
      * @return $this
      */
     public function enableTraceLines(bool $enable): self
@@ -139,9 +137,9 @@ abstract class AbstractHandler implements AbstractHandlerInterface
 
 
     /**
-     * Get the max trace level
+     * Return the trace position limit configured for this formatter.
      *
-     * @return int
+     * @return int The default maximum when traces are enabled, or zero when they are disabled.
      */
     protected function getMaxTraceLevel(): int
     {
@@ -149,9 +147,9 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * Register a listener that runs before Blunder emits an error response.
-     * @param Closure $event Receives the error item and original HTTP context, which may be null for silent errors.
-     *                       Built-in handlers also pass the prepared PSR-7 response when they format a body.
+     * Append a listener that runs before the handler emits an error response.
+     * @param Closure(ExceptionItem, ?HttpMessagingInterface, ?ResponseInterface): mixed $event Listener receiving the error item,
+     *     original HTTP context, and prepared response. Either HTTP argument may be null. Its return value is ignored.
      * @return void
      */
     #[\Override]
@@ -162,8 +160,8 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * Inherit your PSR-7 HTTP message instance instead of creating a new one
-     * @param HttpMessagingInterface $http
+     * Supply the HTTP context used to prepare error responses.
+     * @param HttpMessagingInterface $http Original request, response, and stream context to retain.
      * @return void
      */
     #[\Override]
@@ -210,6 +208,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * Let a Run apply its own exit policy around a legacy handler.
      * @param Throwable $exception The exception to pass to the legacy handler.
      * @return void
+     * @throws Throwable If the legacy handler fails while processing the exception.
      * @internal
      */
     final public function dispatchWithoutExit(Throwable $exception): void
@@ -229,6 +228,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param HttpMessagingInterface|null $http Run's original context, or null to retain the handler context.
      * @param Closure(): TResult $operation Operation that uses the scoped context.
      * @return TResult The operation's result.
+     * @throws Throwable If the operation fails. The previous context is restored before the failure propagates.
      * @internal
      */
     final public function withHttpContext(?HttpMessagingInterface $http, Closure $operation): mixed
@@ -246,11 +246,13 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * Will get valid stream
+     * Open a stream using the current HTTP context.
      *
-     * @param mixed|null $stream
-     * @param string $permission
-     * @return StreamInterface
+     * @param mixed|null $stream Source accepted by the HTTP context, or null to use its response body.
+     * @param string $permission Open mode for a supplied source. The default is r+.
+     * @return StreamInterface Stream for the supplied source or the current response body.
+     * @throws BadMethodCallException If no HTTP context has been initialized.
+     * @throws \RuntimeException If the HTTP context cannot open the supplied source.
      */
     final protected function getStream(mixed $stream = null, string $permission = "r+"): StreamInterface
     {
@@ -262,9 +264,9 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * Get exception if has been initiated
+     * Return the last PHP diagnostic converted by this handler.
      *
-     * @return Throwable|null
+     * @return Throwable|null Converted PHP error or null before a diagnostic has been converted.
      */
     public function getException(): ?Throwable
     {
@@ -272,9 +274,9 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * Set expected severity mask
-     * @param SeverityLevelPool $severity
-     * @return self
+     * Configure how this handler filters and routes PHP errors.
+     * @param SeverityLevelPool $severity Pool supplying level, redirect, and silence rules.
+     * @return self The configured handler.
      */
     #[\Override]
     final public function setSeverity(SeverityLevelPool $severity): self
@@ -285,15 +287,16 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * Main error handler script
+     * Apply the severity policy and either handle or throw a converted PHP error.
      *
-     * @param int $errNo
-     * @param string $errStr
-     * @param string $errFile
-     * @param int $errLine
-     * @param array $context
-     * @return bool
-     * @throws Throwable
+     * @param int $errNo PHP error severity constant.
+     * @param string $errStr Diagnostic message supplied by PHP.
+     * @param string $errFile File where the error occurred.
+     * @param int $errLine One-based source line, or zero when omitted.
+     * @param array<array-key, mixed> $context Caller-supplied values forwarded to an explicit redirect.
+     * @return bool False delegates to PHP. True means Blunder consumed the diagnostic.
+     * @throws BlunderErrorException If the handler converts a reportable diagnostic to a catchable exception.
+     * @throws Throwable If a redirect callback or immediate dispatch fails.
      */
     #[\Override]
     public function errorHandler(int $errNo, string $errStr, string $errFile, int $errLine = 0, array $context = []): bool
@@ -357,7 +360,8 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param int $line Error origin line.
      * @param Closure(Throwable, ?HandlerInterface): void $route Receives the error and an optional redirect target.
      * @return bool False delegates to PHP. True consumes the error.
-     * @throws Throwable If the error policy converts the warning into a catchable exception.
+     * @throws BlunderErrorException If the error policy converts the diagnostic to a catchable exception.
+     * @throws Throwable If an error policy callback or route fails.
      * @internal
      */
     final public function routeError(int $severity, string $message, string $file, int $line, Closure $route): bool
@@ -377,6 +381,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param Throwable $exception The exception to render.
      * @return void
      * @throws LogicException If invoked from another active renderer.
+     * @throws Throwable If rendering fails while the caller owns exit and fallback handling.
      */
     #[\Override]
     public function exceptionHandler(Throwable $exception): void
@@ -402,6 +407,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param Closure(): TResult $operation Formatting or delivery operation.
      * @return TResult The operation's result.
      * @throws LogicException If invoked from another built-in render.
+     * @throws Throwable If the guarded operation fails.
      * @internal
      */
     final public function guarded(Closure $operation): mixed
@@ -440,6 +446,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param ExceptionItem $item Error to format.
      * @param bool $production True to bypass diagnostic formatters.
      * @return string Formatted body, or an empty string for a silent handler.
+     * @throws Throwable If the status resolver, HTTP context, or formatter fails.
      * @internal
      */
     final public function formatOnly(ExceptionItem $item, bool $production): string
@@ -458,6 +465,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param int|null $exitCode Exit code supplied by the owning dispatch, or null to continue.
      * @param bool $varyAccept True to add Accept to the response's existing Vary values.
      * @return CapturedError Body, response and intended exit status, without dispatching them.
+     * @throws Throwable If the status resolver, formatter, or response preparation fails.
      * @internal
      */
     final public function composeError(ExceptionItem $item, bool $production, ?int $exitCode, bool $varyAccept = false): CapturedError
@@ -487,6 +495,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param bool $emit True to send body and headers to the configured output.
      * @param (Closure(ExceptionItem, ?HttpMessagingInterface, ?ResponseInterface): void)|null $notify Owning Run's listeners.
      * @return CapturedError The report, refreshed after listeners for captured delivery.
+     * @throws Throwable If a listener, stream read, or emitter fails.
      * @internal
      */
     final public function deliverError(CapturedError $report, bool $emit, ?Closure $notify = null): CapturedError
@@ -527,6 +536,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param ExceptionItem $item Error whose status contract may supply a code.
      * @param int $originalStatus HTTP status of the configured response.
      * @return int Effective HTTP status for this report.
+     * @throws Throwable If the exception's HTTP status provider fails.
      */
     protected function responseStatus(ExceptionItem $item, int $originalStatus): int
     {
@@ -538,6 +548,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param ExceptionItem $item Error data to format.
      * @param int $status Effective HTTP status.
      * @return string|null Formatted body, or null for a silent response.
+     * @throws Throwable If the formatter fails.
      */
     protected function formatForStatus(ExceptionItem $item, int $status): ?string
     {
@@ -595,15 +606,15 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * Handle the errorHandler or redirect to PHP error to a new handler or
+     * Apply the redirect for an explicitly excluded severity, if configured.
      *
-     * @param int $errNo
-     * @param string $errStr
-     * @param string $errFile
-     * @param int $errLine
-     * @param array $context
-     * @return bool|null
-     * @throws Throwable If the redirect callback throws.
+     * @param int $errNo Excluded PHP severity to match.
+     * @param string $errStr Diagnostic message passed to the redirect callback.
+     * @param string $errFile Source file passed to the callback.
+     * @param int $errLine One-based source line, or zero when omitted.
+     * @param array<array-key, mixed> $context Additional values passed to the callback.
+     * @return bool|null True consumes the diagnostic, false delegates to PHP, and null resumes normal Blunder handling.
+     * @throws Throwable If the redirect callback or the owning Run's immediate route fails.
      */
     public function redirectExceptionHandler(
         int $errNo,
@@ -637,7 +648,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * Render a native fatal error that belongs to this handler.
      *
      * @return void
-     * @throws Throwable
+     * @throws Throwable If the handler cannot report the selected fatal error.
      */
     #[\Override]
     public function shutdownHandler(): void
@@ -694,6 +705,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      *
      * @param ExceptionItem $exceptionItem Data supplied to the error listener.
      * @return void
+     * @throws Throwable If a listener or the response emitter fails.
      */
     protected function emitter(ExceptionItem $exceptionItem): void
     {
@@ -710,12 +722,13 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * Notify the registered listener with the error and its HTTP context.
+     * Notify handler listeners in registration order, followed by the owning Run's listeners.
      *
      * @param ExceptionItem $item Error data supplied to the listener.
      * @param HttpMessagingInterface|null $http Original configured context, or null when none was needed.
-     * @param ResponseInterface|null $response The new response, omitted when no response was prepared.
+     * @param ResponseInterface|null $response The new response, or null when no response was prepared.
      * @return void
+     * @throws Throwable If a listener throws. The remaining listeners are skipped for this dispatch.
      */
     private function dispatchEvent(ExceptionItem $item, ?HttpMessagingInterface $http, ?ResponseInterface $response = null): void
     {
@@ -730,7 +743,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * Will send an exit code if specified
+     * Request the configured exit unless the owning dispatch will apply its own status.
      *
      * @return void
      */
@@ -742,10 +755,10 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * Generate error message (placeholder)
+     * Supply a formatted message for a catchable PHP error.
      *
-     * @param ExceptionItem|Throwable $exception
-     * @return string
+     * @param ExceptionItem|Throwable $exception Error to describe before it is thrown.
+     * @return string Prepared diagnostic, or an empty string from the default implementation.
      */
     protected function getErrorMessage(ExceptionItem|Throwable $exception): string
     {
@@ -753,9 +766,10 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * This will clean all active output buffers
+     * Discard removable output buffers until no buffers remain or the current buffer cannot be removed.
      *
      * @return void
+     * @throws Throwable If an output handler throws while its buffer is cleaned.
      */
     final public function cleanOutputBuffers(): void
     {

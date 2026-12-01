@@ -43,6 +43,7 @@ final class ExceptionItem
      * @param Throwable $exception Throwable to report and inspect.
      * @param SeverityLevelPool|null $pool Severity configuration. Null creates a default pool.
      * @return void
+     * @throws Throwable If a custom Throwable's severity method throws.
      */
     public function __construct(Throwable $exception, ?SeverityLevelPool $pool = null)
     {
@@ -56,7 +57,7 @@ final class ExceptionItem
     }
 
     /**
-     * Will return an error message
+     * Return the original message when the item is used as a string.
      *
      * @return string The wrapped exception's message.
      */
@@ -66,12 +67,13 @@ final class ExceptionItem
     }
 
     /**
-     * Access the exception
+     * Forward a method call to the original exception.
      *
      * @param string $name Name of the method on the wrapped Throwable.
      * @param array<array-key, mixed> $args Arguments to pass to that method.
      * @return mixed The method's return value.
      * @throws BadMethodCallException If the wrapped Throwable does not define the method.
+     * @throws Throwable If the original method fails.
      */
     public function __call(string $name, array $args): mixed
     {
@@ -132,7 +134,7 @@ final class ExceptionItem
     }
 
     /**
-     * Get severity level title name if severity is callable else will return an exception type
+     * Resolve the diagnostic's severity name or exception type.
      *
      * @return string|null PHP severity name, exception class when no code is set, or null for an unknown code.
      */
@@ -156,8 +158,7 @@ final class ExceptionItem
     }
 
     /**
-     * This will return a status for severity flag that will follow and return a
-     * status title that follows PSR-3 log for easily logging errors
+     * Map the diagnostic to a PSR-3 level for logging callbacks.
      *
      * @return string PSR-3 log level for this item.
      */
@@ -174,7 +175,7 @@ final class ExceptionItem
     }
 
     /**
-     * Will return an expected severity type as enum
+     * Resolve the enum case used to format this exception's severity.
      *
      * @return BlunderErrorType The error type of an ErrorException, or the default ERROR type for other Throwables.
      */
@@ -188,7 +189,7 @@ final class ExceptionItem
     }
 
     /**
-     * Get severity flag title
+     * Return the PHP constant name used to label this diagnostic.
      *
      * @return string|null PHP constant name supplied by the severity type.
      */
@@ -242,10 +243,10 @@ final class ExceptionItem
     }
 
     /**
-     * Get an exception array with the right items
+     * Fill missing fields in a legacy trace row.
      *
-     * @param array $arr Available stack frame fields to merge over the defaults.
-     * @return array Stack frame with file, line, class, function, type and args fields.
+     * @param array<array-key, mixed> $arr Supplied frame fields and any extra metadata.
+     * @return array<array-key, mixed> Frame data with defaults for file, line, class, function, type, and args.
      */
     public function pollyFillException(array $arr): array
     {

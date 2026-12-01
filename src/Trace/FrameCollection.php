@@ -149,6 +149,7 @@ final class FrameCollection implements IteratorAggregate, Countable
      *
      * @param Closure(Frame): bool $predicate Receives a frame. True keeps it and false removes it.
      * @return self New collection in the original order with the same frame IDs.
+     * @throws Throwable If the predicate fails.
      */
     public function filter(Closure $predicate): self
     {
@@ -160,6 +161,7 @@ final class FrameCollection implements IteratorAggregate, Countable
      *
      * @param Closure(Frame): Frame $transform Receives a frame and returns its replacement.
      * @return self New collection with the transformed frames in order.
+     * @throws Throwable If the transform fails.
      */
     public function map(Closure $transform): self
     {

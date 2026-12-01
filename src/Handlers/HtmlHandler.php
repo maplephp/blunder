@@ -84,9 +84,9 @@ final class HtmlHandler extends AbstractHandler implements HandlerInterface
      * Add an escaped, redacted table to development error pages.
      *
      * @param string $name Table heading.
-     * @param array<array-key, mixed>|(Closure(ExceptionItem, HttpMessagingInterface): array<array-key, mixed>) $rows
-     *     Table values or a callback returning the values. The callback receives the exception and original HTTP
-     *     context once per debug render. Callbacks that fail or return a non-array value leave out their table.
+     * @param array<array-key, mixed>|(Closure(ExceptionItem, HttpMessagingInterface): array<array-key, mixed>) $rows Table values or a lazy callback.
+     *     The callback receives the exception and original HTTP context once per development render. Callbacks that fail
+     *     or return a non-array value leave out their table.
      * @return self The handler with the additional table.
      */
     public function addDataTable(string $name, array|Closure $rows): self
@@ -158,6 +158,8 @@ final class HtmlHandler extends AbstractHandler implements HandlerInterface
      * @param ExceptionItem $exception Error data to display.
      * @return string The error document.
      * @throws ErrorException If an asset cannot be rendered.
+     * @throws \Random\RandomException If PHP cannot generate a nonce and none was supplied.
+     * @throws \RuntimeException If the bundled asset cannot be opened or read.
      */
     #[\Override]
     protected function formatException(ExceptionItem $exception): string
@@ -202,6 +204,8 @@ final class HtmlHandler extends AbstractHandler implements HandlerInterface
      * @param string|null $nonce Nonce for the bundled assets. A fresh nonce is selected when omitted.
      * @return string The complete HTML document.
      * @throws ErrorException If an asset cannot be rendered.
+     * @throws \Random\RandomException If PHP cannot generate a nonce and none was supplied.
+     * @throws \RuntimeException If the bundled asset cannot be opened or read.
      */
     protected function document(ExceptionItem $exception, ?string $nonce = null): string
     {

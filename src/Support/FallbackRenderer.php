@@ -77,7 +77,8 @@ final class FallbackRenderer
      * @param int|null $exitCode Exit requested by the owning run, if configured.
      * @param bool $production True to limit the diagnostic to generic text.
      * @param bool $silent True to preserve outputless dispatch.
-     * @return CapturedError Safe fallback result.
+     * @return CapturedError Safe fallback result with a 500 no-store text response, or no response when silent.
+     * @throws \RuntimeException If the emergency body stream cannot be opened or written.
      */
     public static function capture(ExceptionItem $item, ?int $exitCode, bool $production, bool $silent): CapturedError
     {

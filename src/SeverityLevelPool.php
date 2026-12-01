@@ -135,10 +135,10 @@ final class SeverityLevelPool
     /**
      * Set or clear the redirect for excluded severities.
      *
-     * @param (Closure(int, string, string, int, array<array-key, mixed>): mixed)|null $call
-     *     Receives the severity, message, file, line and context. Return true to suppress the diagnostic,
-     *     false for PHP's native handler, null to use Blunder's current handler or a HandlerInterface to replace it.
-     *     A null callback clears redirection and leaves excluded levels to PHP.
+     * @param (Closure(int, string, string, int, array<array-key, mixed>): mixed)|null $call Redirect callback or null to clear it.
+     *     Receives the severity, message, file, line and context. Return true to suppress the diagnostic, false to delegate
+     *     to PHP, null or void to continue with the normal Blunder handler, or a HandlerInterface as the fallback after
+     *     Run's pushed handlers. Other non-null results are cast to bool. Clearing the callback leaves excluded levels to PHP.
      * @return self The updated severity pool.
      */
     public function redirectTo(?Closure $call): self

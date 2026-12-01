@@ -100,6 +100,7 @@ final class Run
      * @param HttpMessagingInterface|null $http Caller-supplied HTTP request and response, or null for the current request.
      * @param bool $production True, the default, renders generic reports.
      * @return self A configured run ready to register or use for rendering.
+     * @throws Throwable If the supplied HTTP context cannot provide the request for content negotiation.
      */
     public static function auto(?HttpMessagingInterface $http = null, bool $production = true): self
     {
@@ -126,9 +127,9 @@ final class Run
 
     /**
      * Push a handler that runs before earlier entries and the base handler.
-     * @param Closure|HandlerInterface $handler A terminal handler, or a callback receiving the ExceptionItem.
-     *     Callbacks also receive the original HTTP context, which may be null.
-     *     Return HandlerDecision::Stop to handle without a body, or Continue or null to try the next entry.
+     * @param Closure|HandlerInterface $handler A terminal handler or a callback receiving the ExceptionItem
+     *     and original HTTP context, which may be null. Return HandlerDecision::Stop to handle without a body,
+     *     or HandlerDecision::Continue or null to try the next entry. A callback with no return also continues.
      * @return $this
      */
     public function pushHandler(Closure|HandlerInterface $handler): self
@@ -140,7 +141,7 @@ final class Run
     /**
      * Format a string using the configured base formatter.
      * @param Throwable $exception Error to format.
-     * @return string The body, or an empty string for a silent formatter.
+     * @return string The body, an empty string for a silent formatter, or bounded fallback text if formatting fails.
      * @throws LogicException If the base handler has no controlled formatting API or is already rendering.
      */
     public function render(Throwable $exception): string
@@ -161,8 +162,9 @@ final class Run
     /**
      * Handle an exception and notify listeners without emitting the result or requesting process exit.
      * @param Throwable $exception Error supplied to the handler stack and listeners.
-     * @return CapturedError Handled item, body, optional response and intended exit status.
+     * @return CapturedError Handled item, body, optional response and intended exit status. Dispatch failures produce a fallback result.
      * @throws LogicException If the selected handler has no controlled capture API or dispatch is already running.
+     * @throws \RuntimeException If the emergency fallback body cannot be prepared.
      */
     public function capture(Throwable $exception): CapturedError
     {
@@ -204,7 +206,7 @@ final class Run
     }
 
     /**
-     * Disable exit on failure
+     * Disable explicit process exit when an error is reported.
      *
      * @return $this
      * @throws LogicException If another run is using the handler.
@@ -215,9 +217,9 @@ final class Run
     }
 
     /**
-     * Enable or disable the removal of the 'Location' header to prevent redirections.
+     * Configure removal of a queued Location header when this run registers.
      *
-     * @param bool $removeRedirect
+     * @param bool $removeRedirect True to remove Location if PHP has not sent headers yet.
      * @return $this
      */
     public function removeLocationHeader(bool $removeRedirect): self
@@ -227,9 +229,9 @@ final class Run
     }
 
     /**
-     * Access severity instance to set or exclude severity levels from error handler
+     * Access the pool used to select, exclude, redirect, or collect PHP diagnostics.
      *
-     * @return SeverityLevelPool
+     * @return SeverityLevelPool The owning run's severity pool, created on first access.
      */
     public function severity(): SeverityLevelPool
     {
@@ -242,8 +244,8 @@ final class Run
 
     /**
      * Append a listener that runs in registration order for each handled error.
-     * @param Closure $event Receives the original exception item, the original HTTP context when available,
-     *                       and an optional prepared PSR-7 response.
+     * @param Closure(ExceptionItem, ?HttpMessagingInterface, ?ResponseInterface): mixed $event Listener receiving the original
+     *     exception item, HTTP context when available, and prepared response or null. Its return value is ignored.
      * @return void
      * @throws LogicException If another run is using the handler.
      */
@@ -258,6 +260,7 @@ final class Run
      *
      * @return void
      * @throws LogicException If another run is using the handler.
+     * @throws Throwable If the handler or runtime cannot install the callbacks.
      */
     public function load(): void
     {
@@ -272,6 +275,7 @@ final class Run
      *
      * @return $this
      * @throws LogicException If another run is using the handler.
+     * @throws Throwable If the handler or runtime cannot install the callbacks.
      */
     public function register(): self
     {
@@ -355,7 +359,7 @@ final class Run
     }
 
     /**
-     * Restore the callbacks that were active before this run was registered.
+     * Restore the callbacks that were active before this run was registered. An inactive run needs no restoration.
      *
      * @return void
      * @throws LogicException If a later run or a foreign PHP callback must be removed first.
@@ -453,7 +457,8 @@ final class Run
      * @param string $file Source file supplied by PHP.
      * @param int $line Source line supplied by PHP.
      * @return mixed The handler result. False delegates to PHP.
-     * @throws ErrorException If an unsuppressed error occurs while rendering.
+     * @throws ErrorException If an unsuppressed error occurs while rendering or the handler converts a reportable diagnostic.
+     * @throws Throwable If a custom handler or its redirect throws.
      */
     private function handleError(int $severity, string $message, string $file, int $line): mixed
     {
@@ -506,6 +511,7 @@ final class Run
      * @param bool $shutdown True for a native fatal shutdown error.
      * @return CapturedError Result and intended process status.
      * @throws LogicException If capture would have to execute a raw legacy handler.
+     * @throws Throwable If live dispatch fails or the capture fallback cannot be prepared.
      */
     private function dispatch(ExceptionItem $item, bool $emit, ?HandlerInterface $redirect = null, bool $shutdown = false): CapturedError
     {
@@ -537,6 +543,7 @@ final class Run
      * @param bool $shutdown True for a native fatal shutdown error.
      * @return CapturedError Result and intended process status.
      * @throws DispatchUnavailable If a raw handler would have to execute during capture.
+     * @throws Throwable If selection, formatting, notification, or emission fails.
      */
     private function deliver(
         ExceptionItem $item,
@@ -603,6 +610,7 @@ final class Run
      * @param HttpMessagingInterface|null $http Original message context supplied to stack observers.
      * @param HandlerInterface|null $redirect Severity handler used instead of the base fallback when available.
      * @return HandlerInterface|AbstractHandlerInterface|null Handler to deliver, or null for an explicit stop.
+     * @throws Throwable If a stack callback throws while deciding whether to continue.
      */
     private function selectHandler(ExceptionItem $item, ?HttpMessagingInterface $http, ?HandlerInterface $redirect): HandlerInterface|AbstractHandlerInterface|null
     {
@@ -623,6 +631,7 @@ final class Run
      * @param HttpMessagingInterface|null $http Original message context, if one is available.
      * @param ResponseInterface|null $response Prepared response, if the handler produced one.
      * @return void
+     * @throws Throwable If a listener throws. The remaining listeners are skipped for this dispatch.
      */
     private function notifyListeners(ExceptionItem $item, ?HttpMessagingInterface $http, ?ResponseInterface $response): void
     {
@@ -645,7 +654,7 @@ final class Run
      *
      * @param Throwable $exception Original exception or native fatal error.
      * @param Closure(): void $callback Calls the handler with the original error information.
-     * @param bool $shutdown Preserve PHP's fatal exit status if no status was configured.
+     * @param bool $shutdown Let PHP retain its status at shutdown or let an immediate diagnostic return when no exit was configured.
      * @return void
      */
     private function renderGuarded(Throwable $exception, Closure $callback, bool $shutdown = false): void
@@ -670,7 +679,7 @@ final class Run
      * Write a single fallback diagnostic and apply the exit status for a failed handler.
      *
      * @param Throwable $exception Original exception or native fatal error.
-     * @param bool $shutdown Preserve PHP's fatal exit status if no status was configured.
+     * @param bool $shutdown Let PHP retain its status at shutdown or let an immediate diagnostic return when no exit was configured.
      * @param bool $handlerFailed False when memory exhaustion prevented calling the handler.
      * @return void
      */

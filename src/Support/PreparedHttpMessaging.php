@@ -54,6 +54,7 @@ final class PreparedHttpMessaging implements HttpMessagingInterface
      * @param mixed|null $stream Stream source, or null to return the current error body.
      * @param string $permission Mode used when opening a supplied stream source.
      * @return StreamInterface The prepared body or a stream for the supplied source.
+     * @throws \RuntimeException If the original context cannot open the supplied source.
      */
     #[\Override]
     public function stream(mixed $stream = null, string $permission = 'r+'): StreamInterface

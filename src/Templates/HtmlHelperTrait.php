@@ -58,7 +58,7 @@ trait HtmlHelperTrait
     /**
      * Render one code block and its source location.
      *
-     * @param array $data Source path, call information, optional comment and editor URI, and stable frame ID.
+     * @param array<string, mixed> $data Frame fields including file, class, function, comment, editorUri, and id.
      * @param string $code Escaped source markup or the unavailable-source message.
      * @param int $index Position in display order. The first block is visible initially.
      * @return string HTML for the block.
@@ -92,7 +92,7 @@ trait HtmlHelperTrait
      *
      * @param int $index Position in display order. The first link is active initially.
      * @param int $length Total number of displayed frames.
-     * @param array $stack Source path, line, call information and stable frame ID.
+     * @param array<string, mixed> $stack Frame fields including file, line, class, function, and id.
      * @return string HTML for the navigation link.
      */
     protected function getNavBlock(int $index, int $length, array $stack): string
@@ -218,11 +218,13 @@ trait HtmlHelperTrait
     }
 
     /**
-     * Used to fetch valid asset
+     * Read a CSS or JavaScript asset through the handler's HTTP stream context.
      *
      * @param string $file Absolute path or a path relative to the package source directory.
      * @return string Contents of the CSS or JavaScript asset.
      * @throws ErrorException If the filename lacks a CSS or JavaScript extension.
+     * @throws \BadMethodCallException If the handler has no initialized HTTP context.
+     * @throws \RuntimeException If the asset stream cannot be opened or read.
      */
     public function getAssetContent(string $file): string
     {

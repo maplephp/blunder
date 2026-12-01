@@ -23,7 +23,8 @@ abstract class PhpRuntime
 
     /**
      * Install an error callback and return the previous PHP callback.
-     * @param Closure $handler Error callback receiving severity, message, file, and line.
+     * @param Closure(int, string, string, int): mixed $handler Receives severity, message, file, and line.
+     *     Returning false delegates to PHP. Other returned values consume the diagnostic.
      * @param int $mask Severity bits enabled for the callback. Defaults to all.
      * @return callable|null Previous callback, or null if PHP used its default.
      */
@@ -34,7 +35,7 @@ abstract class PhpRuntime
 
     /**
      * Install an exception callback and return the previous PHP callback.
-     * @param Closure $handler Callback receiving an uncaught Throwable.
+     * @param Closure(\Throwable): void $handler Callback receiving an uncaught exception.
      * @return callable|null Previous callback, or null if PHP used its default.
      */
     public function setExceptionHandler(Closure $handler): ?callable

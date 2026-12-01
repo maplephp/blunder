@@ -35,7 +35,8 @@ final class EditorLink
      * Configure an editor preset, an absolute URI template or a callback.
      *
      * @param string|(Closure(string, int): (string|null))|null $editor Preset or template with {file} and {line}.
-     *     A callback receives the mapped absolute path and line, and returns a complete URI or null.
+     *     A callback receives the mapped absolute path and line, and returns a complete URI or null to skip the link.
+     *     Passing null disables link generation.
      * @return void
      * @throws InvalidArgumentException If a string is neither a supported preset nor a safe editor template.
      */
@@ -84,6 +85,7 @@ final class EditorLink
      * @param Frame $frame Trace frame whose file and line to open.
      * @param string|null $projectRoot Project directory to confine link generation. Defaults to the working directory.
      * @return string|null Absolute editor URI or null for unavailable locations, unsafe URLs or disabled links.
+     * @throws \Throwable If the configured editor callback fails.
      */
     public function forFrame(Frame $frame, ?string $projectRoot = null): ?string
     {

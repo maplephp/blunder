@@ -25,6 +25,7 @@ final class SourceExcerpt
      * @param int $after Number of following lines to include, up to 100.
      * @return array<int, string> Available lines keyed by original line number, without their final newline.
      *     Lines are limited to 4 KiB and scanning ends after 8 MiB.
+     * @throws \Throwable If the supplied reader fails.
      */
     public static function read(Closure $read, int $line, int $before, int $after): array
     {
