@@ -18,9 +18,13 @@ group('JSON and XML preserve PSR-7 status and headers and emit through a foreign
         $case->expect(substr_count($lower, 'set-cookie: '))->isEqualTo(2)->validate($format);
         $case->expect(str_contains($lower, 'set-cookie: a=1; path=/'))->isTrue()->validate($format);
         $case->expect(str_contains($lower, 'set-cookie: b=2; expires=wed, 21 oct 2030 07:28:00 gmt'))->isTrue()->validate($format);
-        foreach (['location:', 'content-length:', 'content-encoding:', 'transfer-encoding:'] as $name) {
+        foreach (['location:', 'content-length:', 'content-encoding:', 'transfer-encoding:', 'etag:', 'last-modified:',
+            'content-range:', 'digest:', 'content-digest:', 'repr-digest:', 'content-md5:', 'expires:', 'age:', 'pragma:',
+            'cdn-cache-control:', 'surrogate-control:'] as $name) {
             $case->expect(str_contains($lower, "\r\n$name"))->isFalse()->validate($format . ' ' . $name);
         }
+        $case->expect(substr_count($lower, "\r\ncache-control:") === 1 && str_contains($lower, 'cache-control: no-store'))
+            ->isTrue()->validate($format);
         $case->expect(str_contains($body, 'foreign response message'))->isTrue()->validate($format);
     }
 });
@@ -44,6 +48,22 @@ group('A failed listener cannot commit the prepared error response metadata', st
     $case->expect(str_contains($headers, 'Status: 500 Internal Server Error'))->isTrue()->validate();
     $case->expect(str_contains(strtolower($headers), 'x-fixture:'))->isFalse()->validate();
     $case->expect(str_contains(strtolower($headers), 'content-type: text/plain; charset=utf-8'))->isTrue()->validate();
+    $case->expect(str_contains(strtolower($headers), 'cache-control: no-store'))->isTrue()->validate();
+    $case->expect(str_contains(strtolower($headers), 'etag:'))->isFalse()->validate();
+});
+
+group('The JSON:API media type and status match the HTTP response', static function (TestCase $case) {
+    foreach (['foreign' => 422, 'maple' => 418, 'success-status' => 500] as $mode => $status) {
+        [$exit, $stdout, $stderr] = ProcessFixture::runCgi('foreign-response.php', 'json-api', $mode);
+        $case->expect([$exit, $stderr])->isEqualTo([0, ''])->validate($mode);
+        [$headers, $body] = array_pad(explode("\r\n\r\n", $stdout, 2), 2, '');
+        $case->expect(preg_match('/^content-type: application\/vnd\.api\+json\r?$/mi', $headers))->isEqualTo(1)->validate($mode);
+        $case->expect(str_contains($headers, "Status: $status"))->isTrue()->validate($mode);
+        $document = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        $case->expect($document['errors'][0]['status'] ?? null)->isEqualTo((string)$status)->validate($mode);
+        $case->expect($document['errors'][0]['detail'] ?? null)->isEqualTo('foreign response message')->validate($mode);
+        $case->expect(isset($document['errors'][0]['meta']['trace']))->isFalse()->validate($mode);
+    }
 });
 
 group('A handler streams body bytes after PHP has already sent the headers', static function (TestCase $case) {

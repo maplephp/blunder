@@ -20,6 +20,22 @@ use RuntimeException;
 /** @internal */
 final class ErrorResponse
 {
+    public const REPLACED_HEADERS = [
+        'Location', 'Content-Length', 'Content-Encoding', 'Transfer-Encoding',
+        'ETag', 'Last-Modified', 'Content-Range', 'Digest', 'Content-Digest', 'Repr-Digest', 'Content-MD5',
+        'Cache-Control', 'CDN-Cache-Control', 'Surrogate-Control', 'Expires', 'Pragma', 'Age',
+    ];
+
+    /**
+     * Use the original response's error status or the default server-error status.
+     * @param int $originalStatus Status of the original response.
+     * @return int The original 4xx or 5xx status, or 500.
+     */
+    public static function status(int $originalStatus): int
+    {
+        return ($originalStatus >= 400 && $originalStatus <= 599) ? $originalStatus : 500;
+    }
+
     /**
      * Prepare the formatted error without changing the configured response.
      *
@@ -37,7 +53,7 @@ final class ErrorResponse
         ?int $status = null
     ): ResponseInterface {
         $originalStatus = $source->getStatusCode();
-        $status ??= ($originalStatus >= 400 && $originalStatus <= 599) ? $originalStatus : 500;
+        $status ??= self::status($originalStatus);
         $body = new Stream(Stream::TEMP);
         if ($body->write($content) !== strlen($content)) {
             throw new RuntimeException('Could not write the complete error response.');
@@ -60,11 +76,10 @@ final class ErrorResponse
             }
         }
 
-        return $response
-            ->withoutHeader('Location')
-            ->withoutHeader('Content-Length')
-            ->withoutHeader('Content-Encoding')
-            ->withoutHeader('Transfer-Encoding')
-            ->withHeader('Content-Type', [$contentType]);
+        foreach (self::REPLACED_HEADERS as $header) {
+            $response = $response->withoutHeader($header);
+        }
+
+        return $response->withHeader('Content-Type', [$contentType])->withHeader('Cache-Control', ['no-store']);
     }
 }

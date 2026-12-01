@@ -121,6 +121,15 @@ $headers = [
     'content-length' => ['9999'],
     'content-encoding' => ['gzip'],
     'transfer-encoding' => ['chunked'],
+    'etag' => ['"application"'],
+    'last-modified' => ['Wed, 21 Oct 2030 07:28:00 GMT'],
+    'content-range' => ['bytes 0-5/6'],
+    'digest' => ['sha-256=stale'],
+    'content-digest' => ['sha-256=:stale:'],
+    'repr-digest' => ['sha-256=:stale:'],
+    'cache-control' => ['public, max-age=900'],
+    'expires' => ['Wed, 21 Oct 2030 07:28:00 GMT'],
+    'surrogate-control' => ['max-age=900'],
 ];
 $response = match ($mode) {
     'maple', 'repeat' => new Response($body, new Headers($headers + ['x-fixture' => ['maple-response']]), 418, 'Fixture status'),
@@ -133,6 +142,7 @@ $http = new HttpMessaging($response, $request);
 
 $handler = match ($format) {
     'xml' => new XmlHandler(),
+    'json-api' => (new JsonHandler())->useJsonApi()->enableTraceLines(false),
     'silent' => new SilentHandler(),
     'legacy' => new class extends AbstractHandler {
         public function exceptionHandler(Throwable $exception): void
@@ -158,6 +168,17 @@ $handler->event(static function (ExceptionItem $error, HttpMessaging $context, ?
     $events[] = $error->getMessage();
 });
 
+if ($mode === 'foreign' || $mode === 'listener-fails') {
+    header('ETag: "queued"');
+    header('Last-Modified: Wed, 21 Oct 2030 07:28:00 GMT');
+    header('Content-Range: bytes 0-10/11');
+    header('Content-MD5: queued');
+    header('CDN-Cache-Control: max-age=900');
+    header('Cache-Control: public, max-age=900');
+    header('Pragma: cache');
+    header('Age: 100');
+}
+
 if ($mode === 'headers-sent') {
     http_response_code(201);
     header('X-Before: preserved');
@@ -181,7 +202,8 @@ if ($mode === 'repeat') {
 } else {
     $handler->exceptionHandler(new RuntimeException('foreign response message'));
     if ($format !== 'legacy' && ($body->tell() !== 4 || (string)$body !== 'original application body' ||
-        $response->getHeaders()['content-type'] !== ['application/octet-stream'] || $handler->getHttp() !== $http)) {
+        $response->getHeaders()['content-type'] !== ['application/octet-stream'] ||
+        $response->getHeaders()['cache-control'] !== ['public, max-age=900'] || $handler->getHttp() !== $http)) {
         throw new RuntimeException('The application response was changed.');
     }
     if ($mode !== 'listener-fails' && $events !== ['foreign response message']) {

@@ -31,8 +31,10 @@ use MaplePHP\Blunder\Interfaces\HttpMessagingInterface;
 use MaplePHP\Blunder\SeverityLevelPool;
 use MaplePHP\Blunder\Support\ErrorResponse;
 use MaplePHP\Blunder\Support\FallbackRenderer;
+use MaplePHP\Blunder\Support\PhpResponseOutput;
 use MaplePHP\Blunder\Support\PreparedHttpMessaging;
 use MaplePHP\Blunder\Support\ResponseEmitter;
+use MaplePHP\Blunder\Support\ResponseOutput;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
 use Throwable;
@@ -50,6 +52,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
 
     protected ?int $exitCode = null;
     protected bool $enabledTraceLines = true;
+    protected ?string $projectRoot = null;
 
     protected bool $throwException = true;
     protected ?Throwable $exception = null;
@@ -96,6 +99,17 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     public function enableTraceLines(bool $enable): self
     {
         $this->enabledTraceLines = $enable;
+        return $this;
+    }
+
+    /**
+     * Shorten paths within a project and confine source excerpts to that directory.
+     * @param string|null $projectRoot Project directory, or null to use the handler's default path behavior.
+     * @return $this
+     */
+    public function setProjectRoot(?string $projectRoot): self
+    {
+        $this->projectRoot = $projectRoot;
         return $this;
     }
 
@@ -273,7 +287,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
         }
 
         $http = $this->getHttp();
-        $response = ErrorResponse::prepare($http->response(), $formatted, static::CONTENT_TYPE);
+        $response = $this->prepareResponse(ErrorResponse::prepare($http->response(), $formatted, $this->getContentType()));
         $this->dispatchHttp = new PreparedHttpMessaging($http, $response);
         try {
             $this->emitter($item);
@@ -292,6 +306,34 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     protected function formatException(ExceptionItem $exception): ?string
     {
         throw new LogicException('The Blunder handler does not implement a renderer.');
+    }
+
+    /**
+     * Return the media type used for a formatted error body.
+     * @return string Content-Type field value.
+     */
+    protected function getContentType(): string
+    {
+        return static::CONTENT_TYPE;
+    }
+
+    /**
+     * Add format-specific headers to the prepared response before listeners inspect it.
+     * @param ResponseInterface $response Error response with its own rendered body.
+     * @return ResponseInterface Prepared response to pass to the listener and emitter.
+     */
+    protected function prepareResponse(ResponseInterface $response): ResponseInterface
+    {
+        return $response;
+    }
+
+    /**
+     * Select where the formatted response is sent.
+     * @return ResponseOutput Output sink for headers and body chunks.
+     */
+    protected function getResponseOutput(): ResponseOutput
+    {
+        return new PhpResponseOutput();
     }
 
     /**
@@ -390,7 +432,11 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     {
         $http = $this->getHttp();
         $this->dispatchEvent($exceptionItem, $this->http, $this->dispatchHttp?->response());
-        (new ResponseEmitter())->emit($http->response(), $http->request()->getMethod());
+        (new ResponseEmitter($this->getResponseOutput()))->emit(
+            $http->response(),
+            $http->request()->getMethod(),
+            $this->dispatchHttp !== null
+        );
         $this->sendExitCode();
     }
 

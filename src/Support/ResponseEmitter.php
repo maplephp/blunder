@@ -32,15 +32,16 @@ final class ResponseEmitter
      *
      * @param ResponseInterface $response The response to emit.
      * @param string $method Request method, used to identify responses without content.
+     * @param bool $preparedError True to discard previously queued metadata for a replacement error body.
      * @return void
      * @throws \RuntimeException If the response stream cannot be rewound or read.
      */
-    public function emit(ResponseInterface $response, string $method): void
+    public function emit(ResponseInterface $response, string $method, bool $preparedError = false): void
     {
         $status = $response->getStatusCode();
         $noFraming = $status < 200 || in_array($status, [204, 205], true) || ($method === 'CONNECT' && $status < 300);
         if (!$this->output->headersSent()) {
-            $this->sendHeaders($response, $status, $noFraming);
+            $this->sendHeaders($response, $status, $noFraming, $preparedError);
         }
         if ($noFraming || $method === 'HEAD' || $status === 304) {
             return;
@@ -65,11 +66,13 @@ final class ResponseEmitter
      * @param ResponseInterface $response Response supplying the protocol and headers.
      * @param int $status Status code selected for this response.
      * @param bool $noFraming True for statuses and methods that must omit body framing headers.
+     * @param bool $preparedError True when replacing the application response with a fresh error response.
      * @return void
      */
-    private function sendHeaders(ResponseInterface $response, int $status, bool $noFraming): void
+    private function sendHeaders(ResponseInterface $response, int $status, bool $noFraming, bool $preparedError): void
     {
-        foreach (['Location', 'Content-Length', 'Content-Encoding', 'Transfer-Encoding'] as $name) {
+        $replaced = $preparedError ? ErrorResponse::REPLACED_HEADERS : ['Location', 'Content-Length', 'Content-Encoding', 'Transfer-Encoding'];
+        foreach ($replaced as $name) {
             $this->output->removeHeader($name);
         }
         $this->output->status($response->getProtocolVersion(), $status, $response->getReasonPhrase());

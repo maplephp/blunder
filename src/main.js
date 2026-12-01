@@ -1,62 +1,35 @@
+document.addEventListener('DOMContentLoaded', () => {
+    const main = document.getElementById('main');
+    const navigation = document.getElementById('nav');
+    const button = document.getElementById('smart-nav-btn');
+    const links = navigation.querySelectorAll('a[data-trace-link]');
+    const blocks = document.querySelectorAll('.code-block');
 
-let main;
+    button.addEventListener('click', () => {
+        button.setAttribute('aria-expanded', String(main.classList.toggle('active')));
+    });
 
-/**
- * Main code block navigation
- *
- * @param item
- * @returns {boolean}
- */
-function navigateCodeBlock(item)
-{
-    for (const link of item.parentNode.children) {
-        link.classList.toggle('active', link === item);
-    }
-    codeBlock(item.getAttribute('href').slice(1));
-    if(getMain().classList.contains("active")) {
-        getMain().classList.remove("active");
-    }
-    return false;
-}
+    navigation.addEventListener('click', (event) => {
+        const link = event.target instanceof Element ? event.target.closest('a[data-trace-link]') : null;
+        if (link === null) {
+            return;
+        }
 
-/**
- * Open navigation on smaller screen sizes
- *
- * @param button
- */
-function openNavigation(button)
-{
-    if(!getMain().classList.contains("active")) {
-        getMain().classList.add("active");
-    } else {
-        getMain().classList.remove("active");
-    }
-    return false;
-}
+        event.preventDefault();
+        const frameId = link.getAttribute('href').slice(1);
+        for (const candidate of links) {
+            candidate.classList.toggle('active', candidate === link);
+            if (candidate === link) {
+                candidate.setAttribute('aria-current', 'true');
+            } else {
+                candidate.removeAttribute('aria-current');
+            }
+        }
+        for (const block of blocks) {
+            block.classList.toggle('show', block.id === frameId);
+        }
 
-/**
- * Will add show class to the current code block
- *
- * @param frameId
- */
-function codeBlock(frameId)
-{
-    const codeBlocks = document.querySelectorAll(".code-block");
-    for (const block of codeBlocks) {
-        block.classList.toggle('show', block.id === frameId);
-    }
-}
-
-
-/**
- * Get the main element
- *
- * @returns {HTMLElement}
- */
-function getMain()
-{
-    if(typeof main !== "object") {
-        main = document.getElementById("main");
-    }
-    return main;
-}
+        main.classList.remove('active');
+        button.setAttribute('aria-expanded', 'false');
+    });
+});

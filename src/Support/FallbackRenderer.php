@@ -37,9 +37,14 @@ final class FallbackRenderer
 
         if (!headers_sent()) {
             http_response_code(500);
-            header_remove('Location');
+            foreach (ErrorResponse::REPLACED_HEADERS as $name) {
+                header_remove($name);
+            }
+            header('Cache-Control: no-store');
             header('Content-Type: text/plain; charset=utf-8');
         }
-        echo 'Internal Server Error';
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'HEAD') {
+            echo 'Internal Server Error';
+        }
     }
 }

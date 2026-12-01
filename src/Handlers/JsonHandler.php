@@ -19,11 +19,34 @@ namespace MaplePHP\Blunder\Handlers;
 
 use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
+use MaplePHP\Blunder\Support\ErrorResponse;
 use RuntimeException;
 
 final class JsonHandler extends AbstractHandler implements HandlerInterface
 {
     protected const CONTENT_TYPE = 'application/json; charset=utf-8';
+    private bool $jsonApi = false;
+
+    /**
+     * Select the JSON:API error envelope instead of the default Blunder schema.
+     * @param bool $enable True for JSON:API. False restores the legacy JSON fields.
+     * @return $this
+     */
+    public function useJsonApi(bool $enable = true): self
+    {
+        $this->jsonApi = $enable;
+        return $this;
+    }
+
+    /**
+     * Send a media type matching the selected JSON schema.
+     * @return string JSON:API media type or the default JSON media type.
+     */
+    #[\Override]
+    protected function getContentType(): string
+    {
+        return $this->jsonApi ? 'application/vnd.api+json' : parent::getContentType();
+    }
 
     /**
      * Format the exception as JSON without emitting it.
@@ -37,7 +60,7 @@ final class JsonHandler extends AbstractHandler implements HandlerInterface
         $throwable = $exception->getException();
         $trace = $this->enabledTraceLines ? $exception->getTrace($this->getMaxTraceLevel()) : [];
 
-        $jsonString = json_encode([
+        $report = [
             "status" => $exception->getStatus(),
             "message" => $throwable->getMessage(),
             "flag" => $exception->getSeverityConstant(),
@@ -45,7 +68,39 @@ final class JsonHandler extends AbstractHandler implements HandlerInterface
             "line" => $throwable->getLine(),
             "code" => $throwable->getCode(),
             "trace" => $trace,
-        ]);
+        ];
+        $previous = [];
+        foreach ($exception->getPreviousExceptions() as $cause) {
+            $previous[] = [
+                'type' => $cause::class,
+                'message' => $cause->getMessage(),
+                'file' => $cause->getFile(),
+                'line' => $cause->getLine(),
+                'code' => $cause->getCode(),
+            ];
+        }
+        if ($previous !== []) {
+            $report['previous'] = $previous;
+        }
+
+        if ($this->jsonApi) {
+            $meta = ['file' => $report['file'], 'line' => $report['line'], 'flag' => $report['flag']];
+            if ($this->enabledTraceLines) {
+                $meta['trace'] = $trace;
+            }
+            if ($previous !== []) {
+                $meta['previous'] = $previous;
+            }
+            $report = ['errors' => [[
+                'status' => (string) ErrorResponse::status($this->getHttp()->response()->getStatusCode()),
+                'code' => (string) $report['code'],
+                'title' => $exception->getSeverityTitle(),
+                'detail' => $report['message'],
+                'meta' => $meta,
+            ]]];
+        }
+
+        $jsonString = json_encode($report, JSON_INVALID_UTF8_SUBSTITUTE);
 
         if ($jsonString === false) {
             throw new RuntimeException('JSON encoding failed: ' . json_last_error_msg(), json_last_error());

@@ -11,9 +11,20 @@
 
 namespace MaplePHP\Blunder\Support;
 
+use RuntimeException;
+
 /** @internal */
 final class PhpResponseOutput implements ResponseOutput
 {
+    /**
+     * Select the stream that receives body bytes.
+     * @param resource|null $stream An explicit stream, or null to use PHP's normal output.
+     * @return void
+     */
+    public function __construct(private mixed $stream = null)
+    {
+    }
+
     /**
      * Check whether PHP has started sending the response.
      * @return bool True if headers can no longer be changed.
@@ -65,10 +76,22 @@ final class PhpResponseOutput implements ResponseOutput
      * Write a chunk through PHP's normal output stream.
      * @param string $chunk Bytes to write.
      * @return void
+     * @throws RuntimeException If the chosen stream cannot accept all bytes.
      */
     #[\Override]
     public function write(string $chunk): void
     {
-        echo $chunk;
+        if ($this->stream === null) {
+            echo $chunk;
+            return;
+        }
+
+        while ($chunk !== '') {
+            $written = fwrite($this->stream, $chunk);
+            if ($written === false || $written === 0) {
+                throw new RuntimeException('Could not write the error to the selected stream.');
+            }
+            $chunk = substr($chunk, $written);
+        }
     }
 }

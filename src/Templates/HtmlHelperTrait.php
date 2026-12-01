@@ -18,6 +18,7 @@
 
 namespace MaplePHP\Blunder\Templates;
 
+use Closure;
 use ErrorException;
 use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Trace\Frame;
@@ -64,12 +65,12 @@ trait HtmlHelperTrait
      */
     protected function getCodeBlock(array $data, string $code, int $index = 0): string
     {
-        $id = $this->escapeTraceValue((string)($data['id'] ?? 'frame-' . $index));
-        $class = $this->escapeTraceValue((string)($data['class'] ?? ''));
-        $function = $this->escapeTraceValue((string)($data['function'] ?? ''));
+        $id = $this->escapeHtml((string)($data['id'] ?? 'frame-' . $index));
+        $class = $this->escapeHtml((string)($data['class'] ?? ''));
+        $function = $this->escapeHtml((string)($data['function'] ?? ''));
         $functionName = $function !== '' ? ' (' . $function . ')' : '';
-        $path = $this->escapeTraceValue((string)($data['file'] ?? ''));
-        $comment = $this->escapeTraceValue((string)($data['comment'] ?? ''));
+        $path = $this->escapeHtml((string)($data['file'] ?? ''));
+        $comment = $this->escapeHtml((string)($data['comment'] ?? ''));
         $commentBlock = $comment !== '' ? '<div class="text-sm">' . $comment . '</div>' : '';
         $active = $index === 0 ? ' show' : '';
 
@@ -91,16 +92,16 @@ trait HtmlHelperTrait
      */
     protected function getNavBlock(int $index, int $length, array $stack): string
     {
-        $id = $this->escapeTraceValue((string)($stack['id'] ?? 'frame-' . $index));
+        $id = $this->escapeHtml((string)($stack['id'] ?? 'frame-' . $index));
         $active = $index === 0 ? ' active' : '';
-        $class = $this->escapeTraceValue((string)($stack['class'] ?? ''));
-        $function = $this->escapeTraceValue((string)($stack['function'] ?? ''));
+        $class = $this->escapeHtml((string)($stack['class'] ?? ''));
+        $function = $this->escapeHtml((string)($stack['function'] ?? ''));
         $functionName = $function !== '' ? ' (' . $function . ')' : '';
-        $path = $this->escapeTraceValue((string)($stack['file'] ?? ''));
+        $path = $this->escapeHtml((string)($stack['file'] ?? ''));
         $line = isset($stack['line']) ? ': <strong>' . (int)$stack['line'] . '</strong>' : '';
 
         return '<a class="block text-sm vcard-3 border-bottom' . $active . '" href="#' . $id . '"
-            data-index="' . $index . '" onclick="return navigateCodeBlock(this)">
+            data-trace-link data-index="' . $index . '"' . ($index === 0 ? ' aria-current="true"' : '') . '>
             <span class="exception mb-5 flex"><strong class="block pr-5">' . ($length - $index) .
             '.</strong> <span class="block excerpt-right">' . $class . $functionName . '</span></span>
             <span class="block file excerpt-right">' . $path . $line . '</span>
@@ -116,46 +117,66 @@ trait HtmlHelperTrait
      */
     protected function getRows(string $title, ?array $rows): string
     {
-        $out = '<section class="mb-30">';
-        $out .= '<h3 class="headline-3 mb-10">' . $title . '</h3>';
-        if (is_array($rows) && count($rows) > 0) {
-            foreach ($rows as $key => $value) {
-                if (is_array($value)) {
-                    $value = json_encode($value);
-                }
-
-                $value = htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
-                $value = $this->excerpt($value, 400);
-
-                $out .= '<aside class="list flex mb-10 text-sm" title="' . $key . '">';
-                $out .= '<div class="key color-darkgrey">' . $key . '</div>';
-                $out .= '<div class="value color-darkgreen">' . $value . '</div>';
-                $out .= '</aside>';
-            }
-        } else {
-            $out .= '<div class="text-sm color-darkgrey">None</div>';
+        $out = '<section class="mb-30"><h3 class="headline-3 mb-10">' . $this->escapeHtml($title) . '</h3>';
+        if ($rows === null || $rows === []) {
+            return $out . '<div class="text-sm color-darkgrey">None</div></section>';
         }
-        $out .= '</section>';
 
-        return $out;
+        foreach ($rows as $key => $value) {
+            $name = $this->escapeHtml($this->excerpt((string) $key, 256));
+            $text = match (true) {
+                is_array($value) => json_encode(
+                    $value,
+                    JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+                ),
+                is_bool($value) => $value ? 'true' : 'false',
+                $value === null || is_scalar($value) => (string) $value,
+                default => '[' . get_debug_type($value) . ']',
+            };
+            $text = $this->escapeHtml($this->excerpt((string) $text, 400));
+
+            $out .= '<aside class="list flex mb-10 text-sm" title="' . $name . '">';
+            $out .= '<div class="key color-darkgrey">' . $name . '</div>';
+            $out .= '<div class="value color-darkgreen">' . $text . '</div></aside>';
+        }
+
+        return $out . '</section>';
     }
 
     /**
-     * Render links in the same order as the source blocks.
+     * Render trace links grouped by application and vendor source.
      *
      * @param FrameCollection|array<int, TraceRow> $trace Frames to show, including entries without source.
-     * @return string HTML for the frame navigation.
+     * @param (Closure(string): string)|null $scrub Optional removal of sensitive physical paths and frame labels.
+     * @return string HTML for the navigation, with the vendor group collapsed.
      */
-    protected function getTraceNavBlock(FrameCollection|array $trace): string
+    protected function getTraceNavBlock(FrameCollection|array $trace, ?Closure $scrub = null): string
     {
         $frames = is_array($trace) ? FrameCollection::fromTrace($trace) : $trace;
-        $output = '';
+        $application = '';
+        $vendor = '';
+        $vendorCount = 0;
         $length = $frames->count();
         foreach ($frames as $index => $frame) {
-            $output .= $this->getNavBlock($index, $length, $this->getFrameData($frame));
+            $link = $this->getNavBlock($index, $length, $this->getFrameData($frame, $scrub));
+            if ($frame->getClassification() === 'vendor') {
+                $vendor .= $link;
+                $vendorCount++;
+            } else {
+                $application .= $link;
+            }
         }
 
-        return $output;
+        if ($application !== '') {
+            $application = '<section id="application-frames"><h2 class="trace-group-label">Application and other frames</h2>'
+                . $application . '</section>';
+        }
+        if ($vendor !== '') {
+            $vendor = '<details id="vendor-frames"><summary class="trace-group-label">Vendor frames (' . $vendorCount
+                . ')</summary>' . $vendor . '</details>';
+        }
+
+        return $application . $vendor;
     }
 
     /**
@@ -213,36 +234,64 @@ trait HtmlHelperTrait
     }
 
     /**
-     * Will return the severity exception breadcrumb
+     * Render the exception type and PHP severity.
      *
      * @param ExceptionItem $meta Exception whose type and severity to show.
+     * @param (Closure(string): string)|null $scrub Optional removal of sensitive text from dynamic labels.
      * @return string HTML for the severity breadcrumb.
      */
-    public function getSeverityBreadcrumb(ExceptionItem $meta): string
+    public function getSeverityBreadcrumb(ExceptionItem $meta, ?Closure $scrub = null): string
     {
-        $breadcrumb = get_class($meta->getException());
-        $severityConstant = $meta->getSeverityConstant();
-        if ($severityConstant !== null) {
-            $breadcrumb .= " <span class='color-green'>($severityConstant)</span>";
+        $type = $meta->getType();
+        $breadcrumb = $this->escapeHtml($scrub === null ? $type : $scrub($type));
+        $severity = $meta->getSeverityConstant();
+        if ($severity !== null) {
+            $breadcrumb .= " <span class='color-green'>(" . $this->escapeHtml($severity) . ')</span>';
         }
 
         return "<div class='text-base mb-10 color-darkgreen'>$breadcrumb</div>";
     }
 
     /**
+     * Render earlier exception types and messages independently of source availability.
+     *
+     * @param ExceptionItem $exception Error data and earlier causes.
+     * @param Closure(string): string $scrub Removes request credentials from the display text.
+     * @return string HTML for the chain, or an empty string when there is no previous exception.
+     */
+    protected function getCauseBlock(ExceptionItem $exception, Closure $scrub): string
+    {
+        $causes = $exception->getPreviousExceptions();
+        if ($causes === []) {
+            return '';
+        }
+
+        $items = '';
+        foreach ($causes as $cause) {
+            $type = $this->escapeHtml($scrub($cause::class));
+            $message = $this->escapeHtml($scrub($cause->getMessage()));
+            $items .= '<li><strong>' . $type . '</strong>: ' . $message . '</li>';
+        }
+
+        return '<section class="vcard-1 border-bottom"><h2 class="headline-3">Caused by</h2>'
+            . '<ol class="exception-causes">' . $items . '</ol></section>';
+    }
+
+    /**
      * Render source previews for the same frames shown in navigation.
      *
      * @param FrameCollection|array<int, TraceRow> $trace Frames to inspect in display order.
+     * @param (Closure(string): string)|null $scrub Optional removal of credentials from source and frame labels.
      * @return list<string> HTML blocks, with an unavailable-source message when a frame cannot be read.
      */
-    final protected function getTraceCodeBlock(FrameCollection|array $trace): array
+    final protected function getTraceCodeBlock(FrameCollection|array $trace, ?Closure $scrub = null): array
     {
         $frames = is_array($trace) ? FrameCollection::fromTrace($trace) : $trace;
         $blocks = [];
         foreach ($frames as $index => $frame) {
             $lines = $frame->getSource();
-            $code = $lines === [] ? 'Source unavailable.' : $this->renderSource($lines, $frame->line ?? 0);
-            $blocks[] = $this->getCodeBlock($this->getFrameData($frame), $code, $index);
+            $code = $lines === [] ? 'Source unavailable.' : $this->renderSource($lines, $frame->line ?? 0, $scrub);
+            $blocks[] = $this->getCodeBlock($this->getFrameData($frame, $scrub), $code, $index);
         }
         return $blocks;
     }
@@ -251,18 +300,23 @@ trait HtmlHelperTrait
      * Prepare the same display metadata for an excerpt and its navigation link.
      *
      * @param Frame $frame Trace frame providing the original metadata.
+     * @param (Closure(string): string)|null $scrub Optional removal of sensitive text from dynamic labels.
      * @return array{id: string, file: string|null, line: int|null, class: string|null, function: string|null, comment: string|null}
      *     Display metadata including the stable ID.
      */
-    private function getFrameData(Frame $frame): array
+    private function getFrameData(Frame $frame, ?Closure $scrub): array
     {
+        $path = $frame->getDisplayPath();
+        $class = $frame->class;
+        $function = $frame->function;
+        $comment = $frame->comment;
         return [
             'id' => $frame->id,
-            'file' => $frame->getDisplayPath(),
+            'file' => $path === null || $scrub === null ? $path : $scrub($path),
             'line' => $frame->line,
-            'class' => $frame->class,
-            'function' => $frame->function,
-            'comment' => $frame->comment,
+            'class' => $class === null || $scrub === null ? $class : $scrub($class),
+            'function' => $function === null || $scrub === null ? $function : $scrub($function),
+            'comment' => $comment === null || $scrub === null ? $comment : $scrub($comment),
         ];
     }
 
@@ -271,14 +325,15 @@ trait HtmlHelperTrait
      *
      * @param array<int, string> $lines Source excerpts keyed by original line number.
      * @param int $errorLine One-based line to highlight.
+     * @param (Closure(string): string)|null $scrub Optional removal of sensitive text from the source.
      * @return string Escaped HTML source rows.
      */
-    private function renderSource(array $lines, int $errorLine): string
+    private function renderSource(array $lines, int $errorLine, ?Closure $scrub = null): string
     {
         $output = '';
         foreach ($lines as $number => $line) {
             $output .= '<span class="line-holder flex"><span class="line-number">' . $number . '</span>';
-            $escaped = $this->escapeTraceValue($line);
+            $escaped = $this->escapeHtml($scrub === null ? $line : $scrub($line));
             $output .= $number === $errorLine
                 ? "<span class='line line-active'><span class='d-none'>&#10148;</span>" . $escaped . "</span>\n"
                 : "<span class='line'>" . $escaped . "</span>\n";
@@ -289,12 +344,12 @@ trait HtmlHelperTrait
     }
 
     /**
-     * Escape trace text for HTML content and attributes.
+     * Escape dynamic HTML content and attributes.
      *
-     * @param string $value Untrusted trace text.
+     * @param string $value Untrusted text.
      * @return string Escaped text with malformed UTF-8 replaced.
      */
-    private function escapeTraceValue(string $value): string
+    protected function escapeHtml(string $value): string
     {
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
