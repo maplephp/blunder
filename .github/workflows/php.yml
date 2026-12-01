@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -23,6 +23,15 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install matching PHP CGI for HTTP fixtures
+        env:
+          PHP_VERSION: ${{ matrix.php }}
+        run: |
+          sudo add-apt-repository --yes --no-update ppa:ondrej/php
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "php${PHP_VERSION}-cgi"
+          "$BLUNDER_PHP_CGI" -v | sed -n '1p' | grep -F "PHP ${PHP_VERSION}."
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
@@ -35,13 +44,6 @@ jobs:
 
       - name: Validate Composer manifest
         run: composer validate --strict
-
-      - name: Install matching PHP CGI for HTTP fixtures
-        env:
-          PHP_VERSION: ${{ matrix.php }}
-        run: |
-          sudo apt-get install -y --no-install-recommends "php${PHP_VERSION}-cgi"
-          "$BLUNDER_PHP_CGI" -v | sed -n '1p' | grep -F "PHP ${PHP_VERSION}."
 
       # Remove this checkout and repository once a stable Unitary release supports Blunder 2.
       - name: Check out a Blunder 2-compatible Unitary revision
