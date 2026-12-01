@@ -1,6 +1,7 @@
 <?php
 
 use MaplePHP\Blunder\ExceptionItem;
+use MaplePHP\Blunder\Handlers\AbstractHandler;
 use MaplePHP\Blunder\Tests\ProcessFixture;
 use MaplePHP\Blunder\Trace\Frame;
 use MaplePHP\Blunder\Trace\FrameCollection;
@@ -69,6 +70,21 @@ group('Inspection bounds exception chains and frame counts while legacy getTrace
     $case->expect(count($cycle->getFrames(1)))->isEqualTo(1)->validate();
 });
 
+group('The legacy trace keeps original keys and type names after filtering handler frames', static function (TestCase $case) {
+    $exception = new RuntimeException('example');
+    (new ReflectionProperty(Exception::class, 'trace'))->setValue($exception, [
+        ['class' => AbstractHandler::class, 'function' => 'errorHandler'],
+        ['file' => __FILE__, 'line' => 5, 'function' => 'call', 'args' => ['parameter' => 'secret', 4 => 23]],
+    ]);
+
+    $item = new ExceptionItem($exception);
+    $legacy = $item->getTrace(2);
+    $case->expect(array_keys($legacy))->isEqualTo([0, 2])->validate();
+    $case->expect($legacy[2]['args'])->isEqualTo(['parameter' => 'string', 4 => 'integer'])->validate();
+    $call = $item->getFrames(2)->all()[1];
+    $case->expect([$call->id, $call->argumentTypes])->isEqualTo(['frame-0-2', $legacy[2]['args']])->validate();
+});
+
 group('Trace display shortens paths at a directory boundary and classifies vendor frames', static function (TestCase $case) {
     $root = '/project';
     $trace = FrameCollection::fromTrace([
@@ -106,6 +122,7 @@ group('Source excerpts are lazy, bounded and restricted to eligible local files'
         $case->expect($frame($file, "invalid\0root")->getSource())->isEqualTo([])->validate();
         $case->expect($frame($directory)->getSource())->isEqualTo([])->validate('directories are not source files');
         $case->expect($frame('php://filter/resource=' . $file)->getSource())->isEqualTo([])->validate('streams are ineligible');
+        $case->expect($frame('file://' . $file)->getSource())->isEqualTo([])->validate('file wrappers are ineligible too');
         $case->expect($frame($file . '-missing')->getSource())->isEqualTo([])->validate();
 
         if (DIRECTORY_SEPARATOR === '/') {
