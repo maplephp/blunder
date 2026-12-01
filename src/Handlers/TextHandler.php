@@ -20,32 +20,30 @@ namespace MaplePHP\Blunder\Handlers;
 
 use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
-use MaplePHP\Blunder\SeverityLevelPool;
+use MaplePHP\Blunder\Trace\FrameCollection;
 use Throwable;
 
 class TextHandler extends AbstractHandler implements HandlerInterface
 {
-    protected static bool $enabledTraceLines = true;
-
     /**
-     * Exception handler output
+     * Format the preformatted text report without emitting it.
      *
-     * @param Throwable $exception
-     * @return void
+     * @param ExceptionItem $exception Error data to format.
+     * @return string|null HTML preformatted report. A subclass may suppress the body with null.
      */
-    public function exceptionHandler(Throwable $exception): void
+    #[\Override]
+    protected function formatException(ExceptionItem $exception): ?string
     {
-        $exceptionItem = new ExceptionItem($exception);
-        $this->getHttp()->response()->getBody()->write("<pre>" . $this->getErrorMessage($exceptionItem) . "</pre>");
-        $this->emitter($exceptionItem);
+        return '<pre>' . htmlspecialchars($this->getErrorMessage($exception), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</pre>';
     }
 
     /**
-     * Generate error message
+     * Generate the plain-text report before any format-specific escaping.
      *
-     * @param ExceptionItem|Throwable $exception
-     * @return string
+     * @param ExceptionItem|Throwable $exception Error to describe, including any previous causes.
+     * @return string The report with literal error messages and paths.
      */
+    #[\Override]
     protected function getErrorMessage(ExceptionItem|Throwable $exception): string
     {
         if ($exception instanceof Throwable) {
@@ -53,40 +51,70 @@ class TextHandler extends AbstractHandler implements HandlerInterface
         }
 
         $traceLine = "#%s %s(%s): %s(%s)";
-        $msg = "<strong>PHP Fatal error:</strong>  Uncaught exception '%s (%s)' with message '%s' in %s:<strong>%s</strong>\nStack trace:\n%s\n  thrown in %s on <strong>line %s</strong>";
+        $msg = "PHP Fatal error:  Uncaught exception '%s (%s)' with message '%s' in %s:%s%s\n  thrown in %s on line %s";
 
         $key = 0;
         $result = [];
-        $trace = $exception->getTrace($this->getMaxTraceLevel());
-        //$severityLevel = $exception->getSeverity();
+        $trace = $this->enabledTraceLines ? $exception->getTrace($this->getMaxTraceLevel()) : [];
 
         foreach ($trace as $key => $stackPoint) {
-            if (is_array($stackPoint)) {
-                $result[] = sprintf(
-                    $traceLine,
-                    $key,
-                    (string)($stackPoint['file'] ?? 0),
-                    (string)($stackPoint['line'] ?? 0),
-                    (string)($stackPoint['function'] ?? "void"),
-                    implode(', ', (array)$stackPoint['args'])
-                );
-            }
+            $function = $stackPoint['function'] ?? null;
+            $result[] = sprintf(
+                $traceLine,
+                $key,
+                $stackPoint['file'] ?? '0',
+                (string)($stackPoint['line'] ?? 0),
+                is_string($function) ? $function : 'void',
+                implode(', ', $stackPoint['args'])
+            );
         }
 
         // trace always ends with {main}
-        $result[] = '#' . ((int)$key + 1) . ' {main}';
+        $stack = '';
+        if ($this->enabledTraceLines) {
+            $result[] = '#' . ($key + 1) . ' {main}';
+            $stack = "\nStack trace:\n" . implode("\n", $result);
+        }
 
-        // write trace-lines into main template
+        $file = $this->getExceptionPath($exception->getException());
         return sprintf(
             $msg,
             get_class($exception->getException()),
             (string)$exception->getSeverityConstant(),
             $exception->getMessage(),
-            $exception->getFile(),
+            $file,
             $exception->getLine(),
-            implode("\n", $result),
-            $exception->getFile(),
+            $stack,
+            $file,
             $exception->getLine()
-        );
+        ) . $this->formatCauses($exception);
+    }
+
+    /**
+     * Summarize previous exceptions even when stack traces are disabled.
+     * @param ExceptionItem $exception The current error and its causes.
+     * @return string A newline-prefixed cause report, or an empty string when there are no causes.
+     */
+    protected function formatCauses(ExceptionItem $exception): string
+    {
+        $report = '';
+        foreach ($exception->getPreviousExceptions() as $cause) {
+            $report .= "\n" . sprintf('Caused by %s: %s in %s:%d', $cause::class, $cause->getMessage(), $this->getExceptionPath($cause), $cause->getLine());
+        }
+        return $report;
+    }
+
+    /**
+     * Show the error's source path relative to the configured project when possible.
+     * @param Throwable $exception The exception carrying the original source path.
+     * @return string Original or project-relative file path.
+     */
+    protected function getExceptionPath(Throwable $exception): string
+    {
+        if ($this->projectRoot === null) {
+            return $exception->getFile();
+        }
+        $origin = FrameCollection::fromTrace(FrameCollection::legacyTrace($exception, 1), $this->projectRoot)->all()[0];
+        return $origin->getDisplayPath() ?? $exception->getFile();
     }
 }

@@ -1,88 +1,35 @@
+document.addEventListener('DOMContentLoaded', () => {
+    const main = document.getElementById('main');
+    const navigation = document.getElementById('nav');
+    const button = document.getElementById('smart-nav-btn');
+    const links = navigation.querySelectorAll('a[data-trace-link]');
+    const blocks = document.querySelectorAll('.code-block');
 
-let main;
-
-/**
- * Main code block navigation
- *
- * @param item
- * @returns {boolean}
- */
-function navigateCodeBlock(item)
-{
-    item.classList.add('active');
-    const index = getSiblings(item, (elem) => {
-        elem.classList.remove('active');
+    button.addEventListener('click', () => {
+        button.setAttribute('aria-expanded', String(main.classList.toggle('active')));
     });
-    codeBlock(index);
-    if(getMain().classList.contains("active")) {
-        getMain().classList.remove("active");
-    }
-    return false;
-}
 
-/**
- * Open navigation on smaller screen sizes
- *
- * @param button
- */
-function openNavigation(button)
-{
-    if(!getMain().classList.contains("active")) {
-        getMain().classList.add("active");
-    } else {
-        getMain().classList.remove("active");
-    }
-    return false;
-}
-
-/**
- * Will add show class to the current code block
- *
- * @param index
- */
-function codeBlock(index)
-{
-    const codeBlocks = document.querySelectorAll(".code-block");
-    for (let i = 0; i < codeBlocks.length; i++) {
-        if(i === index) {
-            codeBlocks[i].classList.add("show")
-        } else {
-            codeBlocks[i].classList.remove("show");
+    navigation.addEventListener('click', (event) => {
+        const link = event.target instanceof Element ? event.target.closest('a[data-trace-link]') : null;
+        if (link === null) {
+            return;
         }
-    }
-}
 
-/**
- * Get siblings from active item
- *
- * @param item
- * @param callback
- * @returns {number}
- */
-function getSiblings(item, callback)
-{
-    let count = 0, index = 0;
-    for (let sibling of item.parentNode.children) {
-        if(sibling !== item) {
-            callback(sibling, count);
-        } else {
-            index = count;
+        event.preventDefault();
+        const frameId = link.getAttribute('href').slice(1);
+        for (const candidate of links) {
+            candidate.classList.toggle('active', candidate === link);
+            if (candidate === link) {
+                candidate.setAttribute('aria-current', 'true');
+            } else {
+                candidate.removeAttribute('aria-current');
+            }
         }
-        count++;
-    }
-    return index;
-}
+        for (const block of blocks) {
+            block.classList.toggle('show', block.id === frameId);
+        }
 
-
-/**
- * Get the main element
- *
- * @returns {HTMLElement}
- */
-function getMain()
-{
-    if(typeof main !== "object") {
-        main = document.getElementById("main");
-    }
-    return main;
-}
+        main.classList.remove('active');
+        button.setAttribute('aria-expanded', 'false');
+    });
+});

@@ -34,9 +34,10 @@ final class HttpMessaging implements HttpMessagingInterface
     protected ?ServerRequestInterface $request = null;
 
     /**
-     * Pass your own PSR-7 library HTTP message library instances
-     * @param ResponseInterface|null $response
-     * @param ServerRequestInterface|null $request
+     * Use supplied PSR-7 messages and create defaults lazily for any omitted message.
+     * @param ResponseInterface|null $response Response supplying the original status, headers, and body.
+     * @param ServerRequestInterface|null $request Request carrying the method and environment.
+     * @return void
      */
     public function __construct(?ResponseInterface $response = null, ?ServerRequestInterface $request = null)
     {
@@ -45,9 +46,11 @@ final class HttpMessaging implements HttpMessagingInterface
     }
 
     /**
-     * Get PSR response
-     * @return ResponseInterface
+     * Access the supplied response or lazily create a default with an empty body.
+     * @return ResponseInterface Original or default PSR-7 response.
+     * @throws \RuntimeException If the default body stream cannot be opened.
      */
+    #[\Override]
     public function response(): ResponseInterface
     {
         if (!($this->response instanceof ResponseInterface)) {
@@ -59,9 +62,10 @@ final class HttpMessaging implements HttpMessagingInterface
     }
 
     /**
-     * Get PSR request
-     * @return ServerRequestInterface
+     * Access the supplied request or lazily create one from the current PHP environment.
+     * @return ServerRequestInterface Original or default PSR-7 request.
      */
+    #[\Override]
     public function request(): ServerRequestInterface
     {
         if (!($this->request instanceof ServerRequestInterface)) {
@@ -73,11 +77,13 @@ final class HttpMessaging implements HttpMessagingInterface
     }
 
     /**
-     * Inherit or create new stream instance from PSR-7
-     * @param mixed|null $stream
-     * @param string $permission
-     * @return StreamInterface
+     * Open a stream or return the current response body.
+     * @param mixed|null $stream Source accepted by MaplePHP Http, or null to use the response body.
+     * @param string $permission Open mode used for a supplied source. The default is r+.
+     * @return StreamInterface The stream for the supplied source or the response body.
+     * @throws \RuntimeException If the selected stream cannot be opened.
      */
+    #[\Override]
     public function stream(mixed $stream = null, string $permission = "r+"): StreamInterface
     {
         if ($stream !== null) {

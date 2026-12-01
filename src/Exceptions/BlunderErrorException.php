@@ -27,35 +27,34 @@ final class BlunderErrorException extends ErrorException
 {
     protected ?string $prettyMessage = null;
 
-    /*
-     public function __construct(
-        string $message = "",
-        int $code = 0,
-        int $severity = E_ERROR,
-        string $file = __FILE__,
-        int $line = __LINE__,
-        ?Throwable $previous = null
-    ) {
-        parent::__construct($message, $code, $severity, $file, $line, $previous);
-    }
-    */
     private array $traceLine = [];
 
+    /**
+     * Attach trace metadata for consumers that report a specific source frame.
+     *
+     * @param array<array-key, mixed> $trace Frame data to retain with its original keys.
+     * @return self The exception with the supplied frame data.
+     */
     public function setTracedLine(array $trace): self
     {
-        $this->traceLine = ($trace ?? []);
+        $this->traceLine = $trace;
         return $this;
     }
 
+    /**
+     * Return the trace metadata attached to this exception.
+     *
+     * @return array<array-key, mixed> The original frame data, or an empty array before it is set.
+     */
     public function getTracedLine(): array
     {
         return $this->traceLine;
     }
 
     /**
-     * Will return the default ErrorException message
+     * Return the message prepared by the error handler.
      *
-     * @return string|null
+     * @return string|null The prepared message, with the original exception message as the fallback.
      */
     public function getPrettyMessage(): ?string
     {
@@ -63,9 +62,9 @@ final class BlunderErrorException extends ErrorException
     }
 
     /**
-     * Set pretty message that can be used in exception handlers
+     * Set the formatted message available to error handlers and callers.
      *
-     * @param string $message
+     * @param string $message Formatted diagnostic to store separately from the original message.
      * @return void
      */
     public function setPrettyMessage(string $message): void
@@ -77,8 +76,9 @@ final class BlunderErrorException extends ErrorException
      * Preserves the original exception's file and line number
      * when rethrowing with a different exception type.
      *
-     * @param Exception $exception The new exception instance that will receive the original file and line number.
+     * @param Throwable $exception The replacement exception that receives the original file and line number.
      * @return void
+     * @throws \Error If the replacement is a PHP Error whose location properties cannot be set through Exception.
      */
     public function preserveExceptionOrigin(Throwable $exception): void
     {

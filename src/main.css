@@ -1,5 +1,35 @@
 @charset "UTF-8";
 
+:root {
+    color-scheme: light;
+    --text: #15241d;
+    --surface: #fff;
+    --panel: #f7f9f8;
+    --code-background: #eef2f0;
+    --accent: #057648;
+    --secondary: #297252;
+    --dim: #45554d;
+    --muted: #53645b;
+    --highlight: #b7f4d0;
+    --border: #ccd6d0;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        color-scheme: dark;
+        --text: #edf5f0;
+        --surface: #17211d;
+        --panel: #202c26;
+        --code-background: #0e1813;
+        --accent: #78e1ac;
+        --secondary: #a4d5ba;
+        --dim: #bdccc3;
+        --muted: #a1b5a9;
+        --highlight: #214f39;
+        --border: #394d41;
+    }
+}
+
 html {
     font-size: 10px;
     font-family: sans-serif;
@@ -10,8 +40,8 @@ html {
 body {
     margin:0;
     line-height: 150%;
-    color: #000;
-    background-color: #fff;
+    color: var(--text);
+    background-color: var(--surface);
     font-family: "Helvetica", Arial, sans-serif;
     -moz-osx-font-smoothing: grayscale;
     -webkit-font-smoothing: antialiased;
@@ -36,7 +66,7 @@ code {
     width: calc(100vw - 560px);
     font-size: 1.4rem;
     font-family: "Lucida Console", Monaco, monospace;
-    background-color: #F1F1F1;
+    background-color: var(--code-background);
     margin: 15px 0;
     padding: 0px;
 }
@@ -68,31 +98,31 @@ code {
 }
 
 .color-green, nav a.active .exception {
-    color: #009956;
+    color: var(--accent);
 }
 
 .color-darkgreen {
-    color: #297252;
+    color: var(--secondary);
 }
 
 .color-darkgrey, nav a .exception, nav a.active .file {
-    color: #616161;
+    color: var(--dim);
 }
 
 .color-grey, nav a {
-    color: #8D8D8D;
+    color: var(--muted);
 }
 
 .bg-white, nav a.active, #breadcrumb, #smart-nav-btn {
-    background-color: #FFF;
+    background-color: var(--surface);
 }
 
 .bg-grey {
-    background-color: #F9F9F9;
+    background-color: var(--panel);
 }
 
 .bg-lightgrey, nav a {
-    background-color: #F9F9F9;
+    background-color: var(--panel);
 }
 
 nav a {
@@ -147,18 +177,18 @@ main > *, .flex > * {
 .line-number {
     min-width: 40px;
     font-size: 1.2rem;
-    background-color: #FFF;
+    background-color: var(--surface);
     text-align: center;
 }
 
 .line-active {
-    background-color: #00FA8C;
+    background-color: var(--highlight);
 }
 
 #nav {
     width: 480px;
-    background-color: #F1F1F1;
-    border-right: 1px solid #C2C2C2;
+    background-color: var(--code-background);
+    border-right: 1px solid var(--border);
 }
 
 main > article {
@@ -229,7 +259,7 @@ main > article {
     padding: 0 4px;
 }
 .border-bottom {
-    border-bottom: 1px solid #CCC;
+    border-bottom: 1px solid var(--border);
 }
 
 .block {
@@ -273,6 +303,9 @@ main > article {
 #smart-nav-btn {
     width: 26px;
     height: 23px;
+    border: 0;
+    cursor: pointer;
+    box-sizing: content-box;
     padding: 15px;
     position: fixed;
     right: 0;
@@ -286,8 +319,31 @@ main > article {
     height: 3px;
     display: block;
     margin: 5px 0;
-    background-color: #000;
+    background-color: var(--text);
     border-radius: 10px;
+}
+
+
+.trace-group-label {
+    padding: 14px 25px;
+    color: var(--dim);
+    font-size: 1.4rem;
+    font-weight: bold;
+}
+
+summary.trace-group-label {
+    display: list-item;
+    cursor: pointer;
+}
+
+.exception-causes {
+    padding-left: 2rem;
+    line-height: 1.5;
+}
+
+.list .value {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 @media only screen and (max-width: 1180px) {
@@ -328,7 +384,7 @@ main > article {
     }
 
     #main.active #smart-nav-btn::after, #main.active #smart-nav-btn::before {
-        background-color: #009956;
+        background-color: var(--accent);
     }
 
     .code-block pre {

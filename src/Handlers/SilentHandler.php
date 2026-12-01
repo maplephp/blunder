@@ -18,19 +18,18 @@
 
 namespace MaplePHP\Blunder\Handlers;
 
-use ErrorException;
 use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
-use Throwable;
 
 final class SilentHandler extends TextHandler implements HandlerInterface
 {
     protected bool $showFatalErrors;
-    protected static bool $enabledTraceLines = false;
+    protected bool $enabledTraceLines = false;
 
     /**
-     * The SilentHandler will Silence all none fatal errors
-     * You can still catch all errors in the event callable e.g. $run->event(function)
+     * Keep reporting errors to the event listener while suppressing normal output.
+     * @param bool $showFatalErrors True to format an error body for fatal errors.
+     * @return void
      */
     public function __construct(bool $showFatalErrors = false)
     {
@@ -40,22 +39,25 @@ final class SilentHandler extends TextHandler implements HandlerInterface
     }
 
     /**
-     * Exception handler output
+     * Format fatal errors only when configured to display them.
      *
-     * @param Throwable $exception
-     * @return void
-     * @throws ErrorException
+     * @param ExceptionItem $exception Error data to inspect.
+     * @return string|null The fatal error report, or null for event-only dispatch.
      */
-    public function exceptionHandler(Throwable $exception): void
+    #[\Override]
+    protected function formatException(ExceptionItem $exception): ?string
     {
-        $exceptionItem = new ExceptionItem($exception);
-        if ($this->showFatalErrors && ($exceptionItem->isLevelFatal() || $exceptionItem->getStatus() === "error")) {
-            // Event is trigger inside "exceptionHandler".
-            parent::exceptionHandler($exception);
-        } else {
-            if (is_callable($this->eventCallable)) {
-                call_user_func_array($this->eventCallable, [$exceptionItem, $this->http]);
-            }
-        }
+        return $this->willFormatError($exception) ? parent::formatException($exception) : null;
+    }
+
+    /**
+     * Decide whether this silent handler should format a fatal error in development.
+     * @param ExceptionItem $item Reported error.
+     * @return bool True only when fatal output is enabled and the error should be displayed.
+     */
+    #[\Override]
+    protected function willFormatError(ExceptionItem $item): bool
+    {
+        return $this->showFatalErrors && ($item->isLevelFatal() || $item->getStatus() === 'error');
     }
 }

@@ -3,12 +3,12 @@
 /**
  * Class PlainTextHandler
  *
- * Handles exceptions by outputting a stripped-down plain text message.
+ * Handles exceptions by outputting a plain text report.
  * Suitable for CLI environments, APIs, or systems where HTML and JSON
  * output is not appropriate.
  *
- * Inherits formatting logic from TextHandler and ensures response bodies
- * are clean, readable, and free from markup.
+ * Inherits formatting logic from TextHandler and preserves exception messages
+ * and file names as literal text.
  *
  * @package    MaplePHP\Blunder\Handlers
  * @author     Daniel Ronkainen
@@ -20,19 +20,19 @@ namespace MaplePHP\Blunder\Handlers;
 
 use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
-use Throwable;
 
 final class PlainTextHandler extends TextHandler implements HandlerInterface
 {
+    protected const CONTENT_TYPE = 'text/plain; charset=utf-8';
+
     /**
-     * Exception handler output
-     * @param Throwable $exception
-     * @return void
+     * Format the error as plain text without emitting it.
+     * @param ExceptionItem $exception Error data to format.
+     * @return string The report with exception data preserved as literal text.
      */
-    public function exceptionHandler(Throwable $exception): void
+    #[\Override]
+    protected function formatException(ExceptionItem $exception): string
     {
-        $exceptionItem = new ExceptionItem($exception);
-        $this->getHttp()->response()->getBody()->write(strip_tags($this->getErrorMessage($exceptionItem)));
-        $this->emitter($exceptionItem);
+        return $this->getErrorMessage($exception);
     }
 }

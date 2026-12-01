@@ -1,14 +1,10 @@
 <?php
 
 /**
- * Class BlunderErrorException
+ * Class BlunderSoftException
  *
- * Extends PHP's ErrorException with support for a custom "pretty" message,
- * and allows preserving original exception file and line information when
- * rethrowing exceptions with modified types.
- *
- * Useful for enhanced exception handling, presentation, and debugging
- * within the Blunder framework.
+ * Identifies an exception that the development CLI formatter reports as a notice.
+ * Uses PHP's ErrorException constructor and severity metadata.
  *
  * @package    MaplePHP\Blunder
  * @author     Daniel Ronkainen

@@ -19,12 +19,15 @@ namespace MaplePHP\Blunder;
 use BadMethodCallException;
 use ErrorException;
 use MaplePHP\Blunder\Enums\BlunderErrorType;
+use MaplePHP\Blunder\Trace\FrameCollection;
 use Throwable;
 
 /**
  * @method string getMessage()
  * @method string getFile()
  * @method int getLine()
+ * @method Throwable|null getPrevious()
+ * @psalm-import-type TraceRow from FrameCollection
  */
 final class ExceptionItem
 {
@@ -34,6 +37,14 @@ final class ExceptionItem
 
     private ?BlunderErrorType $severityError;
 
+    /**
+     * Wrap a Throwable and associate it with a severity pool.
+     *
+     * @param Throwable $exception Throwable to report and inspect.
+     * @param SeverityLevelPool|null $pool Severity configuration. Null creates a default pool.
+     * @return void
+     * @throws Throwable If a custom Throwable's severity method throws.
+     */
     public function __construct(Throwable $exception, ?SeverityLevelPool $pool = null)
     {
         $this->exception = $exception;
@@ -46,9 +57,9 @@ final class ExceptionItem
     }
 
     /**
-     * Will return an error message
+     * Return the original message when the item is used as a string.
      *
-     * @return string
+     * @return string The wrapped exception's message.
      */
     public function __toString(): string
     {
@@ -56,11 +67,13 @@ final class ExceptionItem
     }
 
     /**
-     * Access the exception
+     * Forward a method call to the original exception.
      *
-     * @param string $name
-     * @param array $args
-     * @return mixed
+     * @param string $name Name of the method on the wrapped Throwable.
+     * @param array<array-key, mixed> $args Arguments to pass to that method.
+     * @return mixed The method's return value.
+     * @throws BadMethodCallException If the wrapped Throwable does not define the method.
+     * @throws Throwable If the original method fails.
      */
     public function __call(string $name, array $args): mixed
     {
@@ -73,7 +86,7 @@ final class ExceptionItem
     /**
      * Get Exception
      *
-     * @return Throwable
+     * @return Throwable The original Throwable.
      */
     public function getException(): Throwable
     {
@@ -83,7 +96,7 @@ final class ExceptionItem
     /**
      * Get Severity Pool
      *
-     * @return SeverityLevelPool
+     * @return SeverityLevelPool The severity pool associated with this item.
      */
     public function getSeverityPool(): SeverityLevelPool
     {
@@ -93,7 +106,7 @@ final class ExceptionItem
     /**
      * Get an exception type
      *
-     * @return string
+     * @return string The fully qualified name of the wrapped exception's class.
      */
     public function getType(): string
     {
@@ -103,7 +116,7 @@ final class ExceptionItem
     /**
      * Delete a severity level
      *
-     * @return bool
+     * @return bool Whether the item's severity was removed from the pool.
      */
     public function deleteSeverity(): bool
     {
@@ -113,7 +126,7 @@ final class ExceptionItem
     /**
      * Check if an error type is supported
      *
-     * @return bool
+     * @return bool Whether the item's severity is in the allowed list.
      */
     public function hasSeverity(): bool
     {
@@ -121,9 +134,9 @@ final class ExceptionItem
     }
 
     /**
-     * Get severity level title name if severity is callable else will return an exception type
+     * Resolve the diagnostic's severity name or exception type.
      *
-     * @return string|null
+     * @return string|null PHP severity name, exception class when no code is set, or null for an unknown code.
      */
     public function getSeverity(): ?string
     {
@@ -135,8 +148,9 @@ final class ExceptionItem
     }
 
     /**
-     * Get severity level title name
-     * @return int
+     * Get the numeric severity flag.
+     *
+     * @return int PHP error constant, or zero when the Throwable carries no severity.
      */
     public function getMask(): int
     {
@@ -144,10 +158,9 @@ final class ExceptionItem
     }
 
     /**
-     * This will return a status for severity flag that will follow and return a
-     * status title that follows PSR-3 log for easily logging errors
+     * Map the diagnostic to a PSR-3 level for logging callbacks.
      *
-     * @return string
+     * @return string PSR-3 log level for this item.
      */
     public function getStatus(): string
     {
@@ -162,9 +175,9 @@ final class ExceptionItem
     }
 
     /**
-     * Will return an expected severity type as enum
+     * Resolve the enum case used to format this exception's severity.
      *
-     * @return BlunderErrorType
+     * @return BlunderErrorType The error type of an ErrorException, or the default ERROR type for other Throwables.
      */
     public function getSeverityError(): BlunderErrorType
     {
@@ -176,9 +189,9 @@ final class ExceptionItem
     }
 
     /**
-     * Get severity flag title
+     * Return the PHP constant name used to label this diagnostic.
      *
-     * @return string|null
+     * @return string|null PHP constant name supplied by the severity type.
      */
     public function getSeverityConstant(): ?string
     {
@@ -188,7 +201,7 @@ final class ExceptionItem
     /**
      * Create a title from exception severity
      *
-     * @return string
+     * @return string Human-readable severity title.
      */
     public function getSeverityTitle(): string
     {
@@ -197,45 +210,43 @@ final class ExceptionItem
 
 
     /**
-     * Get a trace line with filtered arguments and max length
+     * Return the legacy trace for the current exception.
      *
-     * @param int $maxTraceLevel
-     * @return array
+     * @param int $maxTraceLevel Original trace position limit. Zero leaves the trace unlimited.
+     * @return array<int, TraceRow> Frames keyed by position with full paths and type-only arguments.
      */
     public function getTrace(int $maxTraceLevel = 0): array
     {
-        $new = [];
-        $trace = $this->exception->getTrace();
-        $mainErrorClass = get_class($this->exception);
-
-        // This will also place the main error to trace a list
-        array_unshift($trace, $this->pollyFillException([
-            'file' => $this->exception->getFile(),
-            'line' => $this->exception->getLine(),
-            'class' => get_class($this->exception)
-        ]));
-
-        foreach ($trace as $key => $stackPoint) {
-            $class = isset($stackPoint['class']) ? (string) $stackPoint['class'] : "";
-            $blunderErrorClass = "MaplePHP\Blunder\Handlers\AbstractHandler";
-
-            /** @psalm-suppress RedundantCondition */
-            if ($mainErrorClass !== $blunderErrorClass && $class !== $blunderErrorClass) {
-                $new[$key] = $stackPoint;
-                $new[$key]['args'] = array_map('gettype', (array)($new[$key]['args'] ?? []));
-                if ($maxTraceLevel > 0 && $key >= ($maxTraceLevel - 1)) {
-                    break;
-                }
-            }
-        }
-        return $new;
+        return FrameCollection::legacyTrace($this->exception, $maxTraceLevel);
     }
 
     /**
-     * Get an exception array with the right items
+     * Inspect frames for the current exception and its previous causes without reading source.
      *
-     * @param array $arr
-     * @return array
+     * @param int $maxTraceLevel Original trace position limit per exception. Zero uses only the collection limits.
+     * @param string|null $projectRoot Optional project directory for display paths and source reads.
+     * @return FrameCollection Up to 128 frames from the first 32 exceptions in the chain, newest first.
+     */
+    public function getFrames(int $maxTraceLevel = 0, ?string $projectRoot = null): FrameCollection
+    {
+        return FrameCollection::fromThrowable($this->exception, $maxTraceLevel, $projectRoot);
+    }
+
+    /**
+     * Return each previous exception, including causes without readable source.
+     *
+     * @return list<Throwable> Up to 31 original causes in chain order, immediate cause first.
+     */
+    public function getPreviousExceptions(): array
+    {
+        return array_slice(iterator_to_array(FrameCollection::exceptionChain($this->exception), false), 1);
+    }
+
+    /**
+     * Fill missing fields in a legacy trace row.
+     *
+     * @param array<array-key, mixed> $arr Supplied frame fields and any extra metadata.
+     * @return array<array-key, mixed> Frame data with defaults for file, line, class, function, type, and args.
      */
     public function pollyFillException(array $arr): array
     {
@@ -250,19 +261,12 @@ final class ExceptionItem
     }
 
     /**
-     * Check if the error is a fatal error
+     * Check if PHP's native handling of the wrapped severity aborts execution.
      *
-     * @return bool
+     * @return bool Whether the wrapped Throwable carries a PHP fatal severity.
      */
     final public function isLevelFatal(): bool
     {
-        $errors = E_ERROR;
-        $errors |= E_PARSE;
-        $errors |= E_CORE_ERROR;
-        $errors |= E_CORE_WARNING;
-        $errors |= E_COMPILE_ERROR;
-        $errors |= E_COMPILE_WARNING;
-
-        return ($this->flag & $errors) > 0;
+        return BlunderErrorType::isFatalLevel($this->flag);
     }
 }

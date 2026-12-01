@@ -3,9 +3,7 @@
 /**
  * Interface HandlerInterface
  *
- * Marker interface for all concrete Blunder error handlers.
- * Used to type-hint and validate handler compatibility at runtime,
- * ensuring that a handler follows the expected structure derived from AbstractHandlerInterface.
+ * Accepts an exception as a terminal handler in Blunder's dispatch stack or severity redirect.
  *
  * Commonly implemented by: HtmlHandler, JsonHandler, PlainTextHandler, etc.
  *
@@ -21,5 +19,12 @@ use Throwable;
 
 interface HandlerInterface
 {
+    /**
+     * Handle the supplied exception through the implementation's normal output or logging path.
+     *
+     * @param Throwable $exception Original exception or converted PHP error to handle.
+     * @return void
+     * @throws Throwable If the implementation cannot handle the exception.
+     */
     public function exceptionHandler(Throwable $exception): void;
 }

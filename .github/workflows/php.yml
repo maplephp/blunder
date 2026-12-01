@@ -2,9 +2,9 @@ name: PHP Unitary
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main, develop]
   pull_request:
-    branches: [ "main" ]
+    branches: [main, develop]
   workflow_dispatch:
 
 permissions:
@@ -12,23 +12,94 @@ permissions:
 
 jobs:
   build:
-
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3', '8.4', '8.5']
+    env:
+      COMPOSER_ROOT_VERSION: 2.x-dev
+      BLUNDER_PHP_CGI: /usr/bin/php-cgi${{ matrix.php }}
 
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-    - name: Cache Composer packages
-      id: composer-cache
-      uses: actions/cache@v3
-      with:
-        path: vendor
-        key: ${{ runner.os }}-php-${{ hashFiles('**/composer.lock') }}
-        restore-keys: |
-          ${{ runner.os }}-php-
+      - name: Install matching PHP CGI for HTTP fixtures
+        env:
+          PHP_VERSION: ${{ matrix.php }}
+        run: |
+          sudo add-apt-repository --yes --no-update ppa:ondrej/php
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "php${PHP_VERSION}-cgi"
+          "$BLUNDER_PHP_CGI" -v | sed -n '1p' | grep -F "PHP ${PHP_VERSION}."
 
-    - name: Install dependencies
-      run: COMPOSER_ROOT_VERSION=1.3.x-dev composer install --prefer-dist --no-progress
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: simplexml
+          coverage: none
+          ini-values: zend.assertions=1
+          tools: composer:v2
 
-    - name: Run test suite
-      run: php vendor/bin/unitary
+      - name: Validate Composer manifest
+        run: composer validate --strict
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Check platform requirements
+        run: composer check-platform-reqs
+
+      - name: Verify the Blunder and Unitary source paths
+        run: |
+          php <<'PHP'
+          <?php
+          require "vendor/autoload.php";
+          $expected = [
+              MaplePHP\Blunder\Run::class => "src/Run.php",
+              MaplePHP\Unitary\Unit::class => "vendor/maplephp/unitary/src/Unit.php",
+          ];
+          foreach ($expected as $class => $file) {
+              $loaded = (new ReflectionClass($class))->getFileName();
+              if ($loaded === false || realpath($loaded) !== realpath($file)) {
+                  file_put_contents("php://stderr", "$class loaded from $loaded. Expected $file.\n");
+                  exit(1);
+              }
+          }
+          PHP
+
+      - name: Run test suite
+        env:
+          TERM: dumb
+        run: php vendor/bin/unitary
+
+      - name: Run errors-only suite with terminal formatting
+        env:
+          TERM: xterm-256color
+        run: script -q -e -c 'php vendor/bin/unitary --errors-only' /dev/null
+
+      - name: Run test suite with lowest dependencies
+        if: matrix.php == '8.2'
+        env:
+          TERM: dumb
+        run: |
+          composer update --prefer-lowest --prefer-stable --prefer-dist --no-interaction --no-progress
+          php <<'PHP'
+          <?php
+          require "vendor/autoload.php";
+          $expected = [
+              'maplephp/container' => '2.1.0',
+              'maplephp/emitron' => '1.2.4',
+              'maplephp/http' => '2.1.0',
+              'maplephp/prompts' => '1.2.0',
+          ];
+          foreach ($expected as $package => $version) {
+              $installed = Composer\InstalledVersions::getPrettyVersion($package);
+              if (ltrim($installed ?? '', 'v') !== $version) {
+                  file_put_contents('php://stderr', "$package resolved to $installed. Expected $version.\n");
+                  exit(1);
+              }
+          }
+          PHP
+          php vendor/bin/unitary
