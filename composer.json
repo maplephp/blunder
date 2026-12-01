@@ -31,7 +31,7 @@
     "maplephp/prompts": "^1.2"
   },
   "require-dev": {
-    "maplephp/unitary": "^2.0"
+    "maplephp/unitary": "^3.0"
   },
   "extra": {
     "branch-alias": {
@@ -43,5 +43,6 @@
       "MaplePHP\\Blunder\\": "src"
     }
   },
-  "minimum-stability": "dev"
+  "minimum-stability": "dev",
+  "prefer-stable": true
 }
