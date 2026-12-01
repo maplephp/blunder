@@ -25,7 +25,10 @@ use MaplePHP\Blunder\Run;
 
 require __DIR__ . '/vendor/autoload.php';
 
-$run = Run::auto()->setExitCode(1);
+$run = Run::auto();
+if (in_array(PHP_SAPI, ['cli', 'phpdbg'], true)) {
+    $run->setExitCode(1);
+}
 $run->register();
 
 throw new RuntimeException('Sample failure');
@@ -70,7 +73,7 @@ try {
 }
 ```
 
-Use `setExitCode(1)` to request a failing process status when an error is emitted. Use `disableExitCode()` or `setExitCode(null)` to leave exit disabled. These options apply to the owning run. A native fatal error can still end the process.
+Use `setExitCode(1)` to request a failing process status when an error is emitted. Use `disableExitCode()` or `setExitCode(null)` to leave exit to the caller or PHP. These options apply to the owning run.
 
 Call `removeLocationHeader(true)` before registration to clear a pending `Location` header while PHP can still change headers. A prepared error response also drops the original redirect and replaces the body.
 
@@ -233,7 +236,7 @@ Handlers live in `MaplePHP\Blunder\Handlers`.
 
 In development, the default JSON object contains `status`, `message`, `flag`, `file`, `line`, `code` and `trace`. The `status` field here is a log level. XML uses the same diagnostic names and represents the trace as `<frame>` elements. When a cause exists, both include a `previous` section. JSON:API uses an `errors` array with a string HTTP `status`, `code`, `title`, `detail` and diagnostic `meta`.
 
-Call `enableTraceLines(false)` for a shorter diagnostic. Ordinary JSON keeps an empty trace array, XML keeps an empty trace element and JSON:API omits `meta.trace`. Production uses generic format-specific bodies. Its JSON:API error objects contain only `status` and `title`.
+Call `enableTraceLines(false)` for a shorter diagnostic. Ordinary JSON keeps an empty trace array, XML keeps an empty trace element and JSON:API omits `meta.trace`. Messages retain their text through JSON encoding or XML escaping. Production uses generic format-specific bodies. Its JSON:API error objects contain only `status` and `title`.
 
 Pass an existing PSR-7 request and response through `HttpMessaging`. For a normal error response, a valid 4xx or 5xx from the top-level exception's `getHttpStatusCode()` takes precedence. Blunder then uses a 4xx or 5xx already set on the supplied response, or defaults to 500. The prepared response uses a fresh body, preserves applicable headers and sends separate `Set-Cookie` fields. It clears stale representation metadata and sends `Cache-Control: no-store`.
 
@@ -294,7 +297,7 @@ throw new RuntimeException('CLI example');
 
 HTML diagnostics include previous causes even when their source is unavailable. Configuring a project root shortens paths inside it and restricts source previews to local regular files within it. The page groups vendor frames under a collapsed section and follows the browser's color preference.
 
-The development page hides known credentials and copies of them across request context and diagnostics. Add case-insensitive key or glob rules with `setRedactionPatterns()`. `setContext()` adds a field map and `addDataTable()` adds a named table. A table callback receives the `ExceptionItem` and original HTTP context once per debug render. Table titles, keys and values pass through the same redaction and escaping as request context. A failing callback leaves out its table.
+The development page hides known credentials and copies of them across request context and diagnostics. It removes user information from displayed URLs and can omit diagnostic details when redaction limits are reached. Add case-insensitive key or glob rules with `setRedactionPatterns()`. `setContext()` adds a field map and `addDataTable()` adds a named table. A table callback receives the `ExceptionItem` and original HTTP context once per debug render. Table titles, keys and values pass through the same redaction and escaping as request context. A failing callback leaves out its table.
 
 An exception can implement `SolutionInterface::getSolution(): ?string` to supply a plain-text hint. Without a hint, configured `SolutionProviderInterface` implementations are tried in registration order. The built-in matcher then checks for common PHP messages about undefined variables, missing methods or missing classes.
 
@@ -348,13 +351,13 @@ The page attaches a nonce to its script and style. If your application already s
 
 ### Inspect trace frames directly
 
-`ExceptionItem::getTrace(0)` returns the current exception’s original trace positions with argument types and full paths. `getFrames()` exposes immutable frame metadata across the chain, including source-less calls, up to 128 frames across 32 exceptions. `getPreviousExceptions()` returns up to 31 causes, closest first.
+`ExceptionItem::getTrace(0)` returns the current exception’s original trace positions with argument types and full paths. `getFrames()` exposes immutable frame metadata across the chain, including source-less calls, up to 128 frames across 32 exceptions. Use `filter()` or `map()` to create a new collection, and `withComment()` to annotate a frame while retaining its ID. `getPreviousExceptions()` returns up to 31 causes, closest first.
 
 Source reads are lazy. `Frame::getSource()` reads ten lines before the target and twelve after it by default. The scan is bounded to 8 MiB, each returned line to 4 KiB, and each side of the window to 100 lines. A missing or ineligible file returns an empty excerpt.
 
 ## Log without emitting a report
 
-Install MaplePHP’s PSR-3 logger to run this example. In an application, use a protected log directory outside the web root. [MaplePHP Log](https://github.com/MaplePHP/Log)
+Install MaplePHP’s PSR-3 logger to run this example. The example writes a temporary file at `$path`. In an application, use a protected log directory outside the web root. [MaplePHP Log](https://github.com/MaplePHP/Log)
 
 ```bash
 composer require maplephp/log
