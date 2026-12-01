@@ -50,7 +50,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: MaplePHP/Unitary
-          ref: e9d8458eda527c6630087b55ebd96822597eba1a
+          ref: 4c53ee037f8eda69d90463ba9e2da1d41f0e8a56
           path: .ci-unitary
           persist-credentials: false
 
