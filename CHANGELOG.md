@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased · 2.0.0
+## 2.0.0 · 2026-12-01
 
 See the [upgrade guide](UPGRADE.md) for changes to custom handlers, listener arguments, severity redirects and response parsing.
 
@@ -17,8 +17,7 @@ See the [upgrade guide](UPGRADE.md) for changes to custom handlers, listener arg
 - Prepared PSR-7 error responses have their own body and preserve unrelated response metadata, including repeated cookies. Error reports prevent caching and omit the body for `HEAD`.
 - JSON and XML include previous exceptions in development. XML groups fields under individual trace frames. CLI color follows the output destination. HTML escapes diagnostics and supports nonce-based Content Security Policy.
 
-### Release order
+### Compatibility
 
-- Published Blunder `v1.3.2` and Unitary `v3.0.0` provide the stable baseline. Unitary `v3.0.0` requires Blunder `^1.3`. Composer identifies the Blunder 2.0 development candidate as `dev-develop` with the `2.x-dev` alias.
-- Publish a compatible Unitary 3.x release first with `maplephp/blunder` constrained to `^1.3 || ^2.0`. Blunder CI currently tests Unitary revision `9dfb006` as `3.x-dev`. The runner requires Emitron `^1.2.4`, Container `^2.1` and Http `^2.1`. Blunder’s runtime requirements remain PHP 8.2 or later, Http `^2.0` and Prompts `^1.2`. Once Composer can resolve a compatible stable release, remove the temporary path repository and rerun Blunder’s suite with the published dependency.
-- Publish Blunder 2.0 after verifying the stable dependency. Then verify clean Composer installations with both supported Blunder majors for Unitary and Core. Core’s compatible develop constraint is `^1.3 || ^2.0`. Publish the compatible Core release after verifying its application entry points.
+- Blunder requires PHP 8.2 or later, MaplePHP Http `^2.0` and Prompts `^1.2` at runtime.
+- Blunder’s test suite uses Unitary `^3.1`. Unitary 3.1 supports Blunder `^1.3 || ^2.0`.

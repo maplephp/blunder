@@ -31,7 +31,7 @@
     "maplephp/prompts": "^1.2"
   },
   "require-dev": {
-    "maplephp/unitary": "^3.0"
+    "maplephp/unitary": "^3.1"
   },
   "extra": {
     "branch-alias": {

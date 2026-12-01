@@ -45,30 +45,6 @@ jobs:
       - name: Validate Composer manifest
         run: composer validate --strict
 
-      # Remove this checkout and repository once a stable Unitary release supports Blunder 2.
-      - name: Check out a Blunder 2-compatible Unitary revision
-        uses: actions/checkout@v4
-        with:
-          repository: MaplePHP/Unitary
-          ref: 9dfb006689a1eb1af2eee730686daeefffeb7c88
-          path: .ci-unitary
-          persist-credentials: false
-
-      - name: Make the Unitary candidate available to Composer
-        run: |
-          mv .ci-unitary "$RUNNER_TEMP/blunder-unitary"
-          repository=$(php <<'PHP'
-          <?php
-          echo json_encode([
-              "type" => "path",
-              "url" => getenv("RUNNER_TEMP") . "/blunder-unitary",
-              "canonical" => true,
-              "options" => ["versions" => ["maplephp/unitary" => "3.x-dev"]],
-          ], JSON_THROW_ON_ERROR);
-          PHP
-          )
-          composer config repositories.unitary-candidate --json "$repository"
-
       - name: Install dependencies
         run: composer install --prefer-dist --no-interaction --no-progress
 
@@ -82,7 +58,7 @@ jobs:
           require "vendor/autoload.php";
           $expected = [
               MaplePHP\Blunder\Run::class => "src/Run.php",
-              MaplePHP\Unitary\Unit::class => getenv("RUNNER_TEMP") . "/blunder-unitary/src/Unit.php",
+              MaplePHP\Unitary\Unit::class => "vendor/maplephp/unitary/src/Unit.php",
           ];
           foreach ($expected as $class => $file) {
               $loaded = (new ReflectionClass($class))->getFileName();
