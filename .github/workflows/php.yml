@@ -72,6 +72,9 @@ jobs:
       - name: Install dependencies
         run: composer install --prefer-dist --no-interaction --no-progress
 
+      - name: Check platform requirements
+        run: composer check-platform-reqs
+
       - name: Verify the Blunder and Unitary source paths
         run: |
           php <<'PHP'
