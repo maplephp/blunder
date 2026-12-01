@@ -1,0 +1,70 @@
+<?php
+
+/**
+ * Prepares an error response with a fresh body and the original response's metadata.
+ *
+ * @package    MaplePHP\Blunder\Support
+ * @author     Daniel Ronkainen
+ * @license    Apache-2.0 license, Copyright © Daniel Ronkainen
+ *             Don't delete this comment, it's part of the license.
+ */
+
+namespace MaplePHP\Blunder\Support;
+
+use MaplePHP\Http\Headers;
+use MaplePHP\Http\Response;
+use MaplePHP\Http\Stream;
+use Psr\Http\Message\ResponseInterface;
+use RuntimeException;
+
+/** @internal */
+final class ErrorResponse
+{
+    /**
+     * Prepare the formatted error without changing the configured response.
+     *
+     * @param ResponseInterface $source Response providing protocol, headers, and an existing error status.
+     * @param string $content Formatted error body.
+     * @param string $contentType Media type, with its charset when applicable.
+     * @param int|null $status Explicit status, taking precedence over the existing status.
+     * @return ResponseInterface Prepared response with its own rewound body.
+     * @throws RuntimeException If the formatted content cannot be written in full.
+     */
+    public static function prepare(
+        ResponseInterface $source,
+        string $content,
+        string $contentType,
+        ?int $status = null
+    ): ResponseInterface {
+        $originalStatus = $source->getStatusCode();
+        $status ??= ($originalStatus >= 400 && $originalStatus <= 599) ? $originalStatus : 500;
+        $body = new Stream(Stream::TEMP);
+        if ($body->write($content) !== strlen($content)) {
+            throw new RuntimeException('Could not write the complete error response.');
+        }
+        $body->rewind();
+
+        if ($source instanceof Response) {
+            // MaplePHP Http through 2.2.1 shares its Headers object when cloning a Response.
+            $response = new Response(
+                $body,
+                new Headers($source->getHeaders()),
+                $status,
+                $status === $originalStatus ? $source->getReasonPhrase() : null,
+                $source->getProtocolVersion()
+            );
+        } else {
+            $response = $source->withBody($body);
+            if ($status !== $originalStatus) {
+                $response = $response->withStatus($status);
+            }
+        }
+
+        return $response
+            ->withoutHeader('Location')
+            ->withoutHeader('Content-Length')
+            ->withoutHeader('Content-Encoding')
+            ->withoutHeader('Transfer-Encoding')
+            ->withHeader('Content-Type', [$contentType]);
+    }
+}

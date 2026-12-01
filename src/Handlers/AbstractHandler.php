@@ -29,7 +29,11 @@ use MaplePHP\Blunder\Interfaces\AbstractHandlerInterface;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
 use MaplePHP\Blunder\Interfaces\HttpMessagingInterface;
 use MaplePHP\Blunder\SeverityLevelPool;
+use MaplePHP\Blunder\Support\ErrorResponse;
 use MaplePHP\Blunder\Support\FallbackRenderer;
+use MaplePHP\Blunder\Support\PreparedHttpMessaging;
+use MaplePHP\Blunder\Support\ResponseEmitter;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
 use Throwable;
 
@@ -41,6 +45,9 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      */
     protected const MAX_TRACE_LEVEL = 40;
 
+    /** @var string */
+    protected const CONTENT_TYPE = 'text/html; charset=utf-8';
+
     protected ?int $exitCode = null;
     protected bool $enabledTraceLines = true;
 
@@ -50,6 +57,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     protected ?Closure $eventCallable = null;
     protected ?SeverityLevelPool $severityLevelPool = null;
     protected int $severity = E_ALL;
+    private ?HttpMessagingInterface $dispatchHttp = null;
     private bool $exitDeferred = false;
     private static bool $rendering = false;
 
@@ -103,9 +111,9 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * The event callable will be triggered when an error occur.
-     * Note: Will add PSR-14 support for dispatch in the future.
-     * @param Closure $event
+     * Register a listener that runs before Blunder emits an error response.
+     * @param Closure $event Receives the error item and original HTTP context, which may be null for silent errors.
+     *                       Built-in handlers also pass the prepared PSR-7 response when they format a body.
      * @return void
      */
     #[\Override]
@@ -126,16 +134,13 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * Get PSR-7 HTTP message instance
-     * @return HttpMessagingInterface
+     * Get the HTTP context for the current error or the configured context outside dispatch.
+     * @return HttpMessagingInterface Context supplying the response, request, and streams.
      */
     #[\Override]
     public function getHttp(): HttpMessagingInterface
     {
-        if (!($this->http instanceof HttpMessagingInterface)) {
-            $this->http = new HttpMessaging();
-        }
-        return $this->http;
+        return $this->dispatchHttp ?? ($this->http ??= new HttpMessaging());
     }
 
     /**
@@ -147,10 +152,11 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      */
     final protected function getStream(mixed $stream = null, string $permission = "r+"): StreamInterface
     {
-        if ($this->http === null) {
+        $http = $this->dispatchHttp ?? $this->http;
+        if ($http === null) {
             throw new BadMethodCallException("You Must initialize the stream before calling this method");
         }
-        return $this->http->stream($stream, $permission);
+        return $http->stream($stream, $permission);
     }
 
     /**
@@ -255,8 +261,35 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param Throwable $exception Exception provided by the caller or PHP.
      * @return void
      * @throws LogicException If the handler implements neither rendering entry point.
+     * @throws Throwable If formatting, response preparation, or emission fails.
      */
     protected function renderException(Throwable $exception): void
+    {
+        $item = new ExceptionItem($exception);
+        $formatted = $this->formatException($item);
+        if ($formatted === null) {
+            $this->dispatchEvent($item, $this->http);
+            return;
+        }
+
+        $http = $this->getHttp();
+        $response = ErrorResponse::prepare($http->response(), $formatted, static::CONTENT_TYPE);
+        $this->dispatchHttp = new PreparedHttpMessaging($http, $response);
+        try {
+            $this->emitter($item);
+        } finally {
+            $this->dispatchHttp = null;
+        }
+    }
+
+    /**
+     * Format an error without emitting it or calling listeners.
+     *
+     * @param ExceptionItem $exception Error data to format.
+     * @return string|null Formatted body, or null when only the event should run.
+     * @throws LogicException If a subclass uses the built-in dispatch but provides no formatter.
+     */
+    protected function formatException(ExceptionItem $exception): ?string
     {
         throw new LogicException('The Blunder handler does not implement a renderer.');
     }
@@ -346,29 +379,36 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * Emit response
+     * Emit the current response, including a raw response supplied by an overriding handler.
      *
-     * @param ExceptionItem $exceptionItem
+     * The listener runs before the status, headers, or body are emitted so a listener failure can fall back cleanly.
+     *
+     * @param ExceptionItem $exceptionItem Data supplied to the error listener.
      * @return void
      */
     protected function emitter(ExceptionItem $exceptionItem): void
     {
-        $response = $this->getHttp()->response()->withoutHeader('location');
-
-	    if (!headers_sent()) {
-		    header_remove('location');
-		    header('HTTP/1.1 500 Internal Server Error');
-		    $response->createHeaders();
-		    $response->executeHeaders();
-	    }
-        $stream = $response->getBody();
-
-        if (is_callable($this->eventCallable)) {
-            call_user_func_array($this->eventCallable, [$exceptionItem, $this->http]);
-        }
-        $stream->rewind();
-        echo $stream->read((int)$stream->getSize());
+        $http = $this->getHttp();
+        $this->dispatchEvent($exceptionItem, $this->http, $this->dispatchHttp?->response());
+        (new ResponseEmitter())->emit($http->response(), $http->request()->getMethod());
         $this->sendExitCode();
+    }
+
+    /**
+     * Notify the registered listener with the error and its HTTP context.
+     *
+     * @param ExceptionItem $item Error data supplied to the listener.
+     * @param HttpMessagingInterface|null $http Original configured context, or null when none was needed.
+     * @param ResponseInterface|null $response The new response, omitted when no response was prepared.
+     * @return void
+     */
+    private function dispatchEvent(ExceptionItem $item, ?HttpMessagingInterface $http, ?ResponseInterface $response = null): void
+    {
+        if ($response === null) {
+            $this->eventCallable?->__invoke($item, $http);
+        } else {
+            $this->eventCallable?->__invoke($item, $http, $response);
+        }
     }
 
     /**

@@ -9,11 +9,10 @@ let main;
  */
 function navigateCodeBlock(item)
 {
-    item.classList.add('active');
-    const index = getSiblings(item, (elem) => {
-        elem.classList.remove('active');
-    });
-    codeBlock(index);
+    for (const link of item.parentNode.children) {
+        link.classList.toggle('active', link === item);
+    }
+    codeBlock(item.getAttribute('href').slice(1));
     if(getMain().classList.contains("active")) {
         getMain().classList.remove("active");
     }
@@ -38,39 +37,14 @@ function openNavigation(button)
 /**
  * Will add show class to the current code block
  *
- * @param index
+ * @param frameId
  */
-function codeBlock(index)
+function codeBlock(frameId)
 {
     const codeBlocks = document.querySelectorAll(".code-block");
-    for (let i = 0; i < codeBlocks.length; i++) {
-        if(i === index) {
-            codeBlocks[i].classList.add("show")
-        } else {
-            codeBlocks[i].classList.remove("show");
-        }
+    for (const block of codeBlocks) {
+        block.classList.toggle('show', block.id === frameId);
     }
-}
-
-/**
- * Get siblings from active item
- *
- * @param item
- * @param callback
- * @returns {number}
- */
-function getSiblings(item, callback)
-{
-    let count = 0, index = 0;
-    for (let sibling of item.parentNode.children) {
-        if(sibling !== item) {
-            callback(sibling, count);
-        } else {
-            index = count;
-        }
-        count++;
-    }
-    return index;
 }
 
 

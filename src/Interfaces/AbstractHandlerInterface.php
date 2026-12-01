@@ -61,9 +61,9 @@ interface AbstractHandlerInterface
     public function shutdownHandler(): void;
 
     /**
-     * The event callable will be triggered when an error occur.
-     * Note: Will add PSR-14 support for dispatch in the future.
-     * @param Closure $event
+     * Register a callback for handled errors.
+     * @param Closure $event Receives the exception item and original HTTP context, which may be null.
+     *                       Built-in handlers also supply the prepared response when they format a body.
      * @return void
      */
     public function event(Closure $event): void;

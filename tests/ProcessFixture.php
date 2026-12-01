@@ -40,6 +40,7 @@ final class ProcessFixture
             getenv('BLUNDER_PHP_CGI') ?: 'php-cgi',
             '-d', 'display_errors=stderr',
             '-d', 'log_errors=0',
+            '-d', 'output_buffering=0',
             '-d', 'register_argc_argv=1',
             __DIR__ . '/fixtures/' . $fixture,
             ...$arguments,

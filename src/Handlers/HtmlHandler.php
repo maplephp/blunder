@@ -21,7 +21,6 @@ use ErrorException;
 use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
 use MaplePHP\Blunder\Templates\HtmlHelperTrait;
-use Throwable;
 
 final class HtmlHandler extends AbstractHandler implements HandlerInterface
 {
@@ -33,18 +32,16 @@ final class HtmlHandler extends AbstractHandler implements HandlerInterface
     public const JS_FILE = 'main.js';
 
     /**
-     * Exception handler output
+     * Format the HTML document without emitting it.
      *
-     * @param Throwable $exception
-     * @return void
-     * @throws ErrorException
+     * @param ExceptionItem $exception Error data to display.
+     * @return string The error document.
+     * @throws ErrorException If an asset cannot be rendered.
      */
     #[\Override]
-    protected function renderException(Throwable $exception): void
+    protected function formatException(ExceptionItem $exception): string
     {
-        $exceptionItem = new ExceptionItem($exception);
-        $this->getHttp()->response()->getBody()->write($this->document($exceptionItem));
-        $this->emitter($exceptionItem);
+        return $this->document($exception);
     }
 
     /**
@@ -56,9 +53,11 @@ final class HtmlHandler extends AbstractHandler implements HandlerInterface
      */
     protected function document(ExceptionItem $exception): string
     {
-        $trace = $this->enabledTraceLines ? $exception->getTrace($this->getMaxTraceLevel()) : [];
+        $request = $this->getHttp()->request();
+        $uri = $request->getUri();
+        $trace = $this->enabledTraceLines ? $exception->getFrames($this->getMaxTraceLevel()) : [];
         $codeBlockArr = $this->getTraceCodeBlock($trace);
-        $port = $this->getHttp()->request()->getUri()->getPort();
+        $port = $uri->getPort();
         if ($port === null) {
             $port = 80;
         }
@@ -93,17 +92,17 @@ final class HtmlHandler extends AbstractHandler implements HandlerInterface
                             <h2 class="headline-1 color-green pb-15 mb-20 border-bottom">Details</h2>
                             
                             ' . $this->getRows("URI/GET Request", [
-                                'Method' => $this->getHttp()->request()->getMethod(),
-                                'URI' => $this->getHttp()->request()->getUri()->getUri(),
-                                'SSL' => ($this->getHttp()->request()->getUri()->getScheme() === "https") ? "true" : "false",
+                                'Method' => $request->getMethod(),
+                                'URI' => (string)$uri,
+                                'SSL' => ($uri->getScheme() === "https") ? "true" : "false",
                                 'Port' => $port,
-                                'Query' => $this->getHttp()->request()->getUri()->getQuery()
+                                'Query' => $uri->getQuery()
                             ]) . '
-                            ' . $this->getRows("POST Request", (array)$this->getHttp()->request()->getParsedBody()) . '
-                            ' . $this->getRows("FILE Request", $this->getHttp()->request()->getUploadedFiles()) . '
-                            ' . $this->getRows("COOKIE", $this->getHttp()->request()->getCookieParams()) . '
+                            ' . $this->getRows("POST Request", (array)$request->getParsedBody()) . '
+                            ' . $this->getRows("FILE Request", $request->getUploadedFiles()) . '
+                            ' . $this->getRows("COOKIE", $request->getCookieParams()) . '
                             ' . $this->getRows("SESSION", ($_SESSION ?? null)) . '
-                            ' . $this->getRows("SERVER", $this->getHttp()->request()->getServerParams()) . '
+                            ' . $this->getRows("SERVER", $request->getServerParams()) . '
                         </div>
                     </article>
                     <aside id="nav">

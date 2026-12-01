@@ -26,20 +26,20 @@ use Throwable;
 
 final class CliHandler extends TextHandler implements HandlerInterface
 {
+    protected const CONTENT_TYPE = 'text/plain; charset=utf-8';
+
     protected ?Ansi $ansi = null;
 
     /**
-     * Exception handler output
+     * Format the CLI report without writing it to a stream.
      *
-     * @param Throwable $exception
-     * @return void
+     * @param ExceptionItem $exception Error data to format.
+     * @return string The rendered report.
      */
     #[\Override]
-    protected function renderException(Throwable $exception): void
+    protected function formatException(ExceptionItem $exception): string
     {
-        $exceptionItem = new ExceptionItem($exception);
-        $this->getHttp()->response()->getBody()->write($this->getErrorMessage($exceptionItem));
-        $this->emitter($exceptionItem);
+        return $this->getErrorMessage($exception);
     }
 
     /**

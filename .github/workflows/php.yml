@@ -19,6 +19,7 @@ jobs:
         php: ['8.2', '8.3', '8.4', '8.5']
     env:
       COMPOSER_ROOT_VERSION: 2.x-dev
+      BLUNDER_PHP_CGI: /usr/bin/php-cgi${{ matrix.php }}
 
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +35,13 @@ jobs:
 
       - name: Validate Composer manifest
         run: composer validate --strict
+
+      - name: Install matching PHP CGI for HTTP fixtures
+        env:
+          PHP_VERSION: ${{ matrix.php }}
+        run: |
+          sudo apt-get install -y --no-install-recommends "php${PHP_VERSION}-cgi"
+          "$BLUNDER_PHP_CGI" -v | sed -n '1p' | grep -F "PHP ${PHP_VERSION}."
 
       # Remove this checkout and repository once a stable Unitary release supports Blunder 2.
       - name: Check out a Blunder 2-compatible Unitary revision

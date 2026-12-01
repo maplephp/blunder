@@ -19,12 +19,15 @@ namespace MaplePHP\Blunder;
 use BadMethodCallException;
 use ErrorException;
 use MaplePHP\Blunder\Enums\BlunderErrorType;
+use MaplePHP\Blunder\Trace\FrameCollection;
 use Throwable;
 
 /**
  * @method string getMessage()
  * @method string getFile()
  * @method int getLine()
+ * @method Throwable|null getPrevious()
+ * @psalm-import-type TraceRow from FrameCollection
  */
 final class ExceptionItem
 {
@@ -206,38 +209,36 @@ final class ExceptionItem
 
 
     /**
-     * Get a trace line with filtered arguments and max length
+     * Return the legacy trace for the current exception.
      *
-     * @param int $maxTraceLevel Maximum trace depth. Zero leaves the depth unlimited.
-     * @return array Trace frames keyed by position, with argument values replaced by their type names.
+     * @param int $maxTraceLevel Original trace position limit. Zero leaves the trace unlimited.
+     * @return array<int, TraceRow> Frames keyed by position with full paths and type-only arguments.
      */
     public function getTrace(int $maxTraceLevel = 0): array
     {
-        $new = [];
-        $trace = $this->exception->getTrace();
-        $mainErrorClass = get_class($this->exception);
+        return FrameCollection::legacyTrace($this->exception, $maxTraceLevel);
+    }
 
-        // This will also place the main error to trace a list
-        array_unshift($trace, $this->pollyFillException([
-            'file' => $this->exception->getFile(),
-            'line' => $this->exception->getLine(),
-            'class' => get_class($this->exception)
-        ]));
+    /**
+     * Inspect frames for the current exception and its previous causes without reading source.
+     *
+     * @param int $maxTraceLevel Original trace position limit per exception. Zero uses only the collection limits.
+     * @param string|null $projectRoot Optional project directory for display paths and source reads.
+     * @return FrameCollection Up to 128 frames from the first 32 exceptions in the chain, newest first.
+     */
+    public function getFrames(int $maxTraceLevel = 0, ?string $projectRoot = null): FrameCollection
+    {
+        return FrameCollection::fromThrowable($this->exception, $maxTraceLevel, $projectRoot);
+    }
 
-        foreach ($trace as $key => $stackPoint) {
-            $class = isset($stackPoint['class']) ? (string) $stackPoint['class'] : "";
-            $blunderErrorClass = "MaplePHP\Blunder\Handlers\AbstractHandler";
-
-            /** @psalm-suppress RedundantCondition */
-            if ($mainErrorClass !== $blunderErrorClass && $class !== $blunderErrorClass) {
-                $new[$key] = $stackPoint;
-                $new[$key]['args'] = array_map('gettype', (array)($new[$key]['args'] ?? []));
-                if ($maxTraceLevel > 0 && $key >= ($maxTraceLevel - 1)) {
-                    break;
-                }
-            }
-        }
-        return $new;
+    /**
+     * Return each previous exception, including causes without readable source.
+     *
+     * @return list<Throwable> Up to 31 original causes in chain order, immediate cause first.
+     */
+    public function getPreviousExceptions(): array
+    {
+        return array_slice(iterator_to_array(FrameCollection::exceptionChain($this->exception), false), 1);
     }
 
     /**

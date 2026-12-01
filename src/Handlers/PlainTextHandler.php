@@ -20,20 +20,19 @@ namespace MaplePHP\Blunder\Handlers;
 
 use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
-use Throwable;
 
 final class PlainTextHandler extends TextHandler implements HandlerInterface
 {
+    protected const CONTENT_TYPE = 'text/plain; charset=utf-8';
+
     /**
-     * Exception handler output
-     * @param Throwable $exception
-     * @return void
+     * Format the error as plain text without emitting it.
+     * @param ExceptionItem $exception Error data to format.
+     * @return string The report without markup.
      */
     #[\Override]
-    protected function renderException(Throwable $exception): void
+    protected function formatException(ExceptionItem $exception): string
     {
-        $exceptionItem = new ExceptionItem($exception);
-        $this->getHttp()->response()->getBody()->write(strip_tags($this->getErrorMessage($exceptionItem)));
-        $this->emitter($exceptionItem);
+        return strip_tags($this->getErrorMessage($exception));
     }
 }

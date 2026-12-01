@@ -34,9 +34,10 @@ final class HttpMessaging implements HttpMessagingInterface
     protected ?ServerRequestInterface $request = null;
 
     /**
-     * Pass your own PSR-7 library HTTP message library instances
-     * @param ResponseInterface|null $response
-     * @param ServerRequestInterface|null $request
+     * Use supplied PSR-7 messages and create defaults lazily for any omitted message.
+     * @param ResponseInterface|null $response Response supplying the original status, headers, and body.
+     * @param ServerRequestInterface|null $request Request carrying the method and environment.
+     * @return void
      */
     public function __construct(?ResponseInterface $response = null, ?ServerRequestInterface $request = null)
     {
@@ -48,6 +49,7 @@ final class HttpMessaging implements HttpMessagingInterface
      * Get PSR response
      * @return ResponseInterface
      */
+    #[\Override]
     public function response(): ResponseInterface
     {
         if (!($this->response instanceof ResponseInterface)) {
@@ -62,6 +64,7 @@ final class HttpMessaging implements HttpMessagingInterface
      * Get PSR request
      * @return ServerRequestInterface
      */
+    #[\Override]
     public function request(): ServerRequestInterface
     {
         if (!($this->request instanceof ServerRequestInterface)) {
@@ -78,6 +81,7 @@ final class HttpMessaging implements HttpMessagingInterface
      * @param string $permission
      * @return StreamInterface
      */
+    #[\Override]
     public function stream(mixed $stream = null, string $permission = "r+"): StreamInterface
     {
         if ($stream !== null) {

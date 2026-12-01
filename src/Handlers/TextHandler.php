@@ -20,23 +20,20 @@ namespace MaplePHP\Blunder\Handlers;
 
 use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
-use MaplePHP\Blunder\SeverityLevelPool;
 use Throwable;
 
 class TextHandler extends AbstractHandler implements HandlerInterface
 {
     /**
-     * Exception handler output
+     * Format the preformatted text report without emitting it.
      *
-     * @param Throwable $exception
-     * @return void
+     * @param ExceptionItem $exception Error data to format.
+     * @return string|null HTML preformatted report. A subclass may suppress the body with null.
      */
     #[\Override]
-    protected function renderException(Throwable $exception): void
+    protected function formatException(ExceptionItem $exception): ?string
     {
-        $exceptionItem = new ExceptionItem($exception);
-        $this->getHttp()->response()->getBody()->write("<pre>" . $this->getErrorMessage($exceptionItem) . "</pre>");
-        $this->emitter($exceptionItem);
+        return "<pre>" . $this->getErrorMessage($exception) . "</pre>";
     }
 
     /**
@@ -61,22 +58,21 @@ class TextHandler extends AbstractHandler implements HandlerInterface
         //$severityLevel = $exception->getSeverity();
 
         foreach ($trace as $key => $stackPoint) {
-            if (is_array($stackPoint)) {
-                $result[] = sprintf(
-                    $traceLine,
-                    $key,
-                    (string)($stackPoint['file'] ?? 0),
-                    (string)($stackPoint['line'] ?? 0),
-                    (string)($stackPoint['function'] ?? "void"),
-                    implode(', ', (array)$stackPoint['args'])
-                );
-            }
+            $function = $stackPoint['function'] ?? null;
+            $result[] = sprintf(
+                $traceLine,
+                $key,
+                $stackPoint['file'] ?? '0',
+                (string)($stackPoint['line'] ?? 0),
+                is_string($function) ? $function : 'void',
+                implode(', ', $stackPoint['args'])
+            );
         }
 
         // trace always ends with {main}
         $stack = '';
         if ($this->enabledTraceLines) {
-            $result[] = '#' . ((int)$key + 1) . ' {main}';
+            $result[] = '#' . ($key + 1) . ' {main}';
             $stack = "\nStack trace:\n" . implode("\n", $result);
         }
 

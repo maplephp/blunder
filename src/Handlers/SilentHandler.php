@@ -18,10 +18,8 @@
 
 namespace MaplePHP\Blunder\Handlers;
 
-use ErrorException;
 use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
-use Throwable;
 
 final class SilentHandler extends TextHandler implements HandlerInterface
 {
@@ -29,8 +27,9 @@ final class SilentHandler extends TextHandler implements HandlerInterface
     protected bool $enabledTraceLines = false;
 
     /**
-     * The SilentHandler will Silence all none fatal errors
-     * You can still catch all errors in the event callable e.g. $run->event(function)
+     * Keep reporting errors to the event listener while suppressing normal output.
+     * @param bool $showFatalErrors True to format an error body for fatal errors.
+     * @return void
      */
     public function __construct(bool $showFatalErrors = false)
     {
@@ -40,23 +39,17 @@ final class SilentHandler extends TextHandler implements HandlerInterface
     }
 
     /**
-     * Exception handler output
+     * Format fatal errors only when configured to display them.
      *
-     * @param Throwable $exception
-     * @return void
-     * @throws ErrorException
+     * @param ExceptionItem $exception Error data to inspect.
+     * @return string|null The fatal error report, or null for event-only dispatch.
      */
     #[\Override]
-    protected function renderException(Throwable $exception): void
+    protected function formatException(ExceptionItem $exception): ?string
     {
-        $exceptionItem = new ExceptionItem($exception);
-        if ($this->showFatalErrors && ($exceptionItem->isLevelFatal() || $exceptionItem->getStatus() === "error")) {
-            // Event is trigger inside "exceptionHandler".
-            parent::renderException($exception);
-        } else {
-            if (is_callable($this->eventCallable)) {
-                call_user_func_array($this->eventCallable, [$exceptionItem, $this->http]);
-            }
+        if ($this->showFatalErrors && ($exception->isLevelFatal() || $exception->getStatus() === "error")) {
+            return parent::formatException($exception);
         }
+        return null;
     }
 }

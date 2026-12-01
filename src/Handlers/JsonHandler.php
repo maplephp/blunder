@@ -19,37 +19,37 @@ namespace MaplePHP\Blunder\Handlers;
 
 use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
-use Throwable;
+use RuntimeException;
 
 final class JsonHandler extends AbstractHandler implements HandlerInterface
 {
+    protected const CONTENT_TYPE = 'application/json; charset=utf-8';
+
     /**
-     * Exception handler output
-     * @param Throwable $exception
-     * @return void
+     * Format the exception as JSON without emitting it.
+     * @param ExceptionItem $exception Error data to format.
+     * @return string JSON error object.
+     * @throws RuntimeException If the error data cannot be encoded as JSON.
      */
     #[\Override]
-    protected function renderException(Throwable $exception): void
+    protected function formatException(ExceptionItem $exception): string
     {
-        $exceptionItem = new ExceptionItem($exception);
-        $trace = $this->enabledTraceLines ? $exceptionItem->getTrace($this->getMaxTraceLevel()) : [];
+        $throwable = $exception->getException();
+        $trace = $this->enabledTraceLines ? $exception->getTrace($this->getMaxTraceLevel()) : [];
 
         $jsonString = json_encode([
-            "status" => $exceptionItem->getStatus(),
-            "message" => $exception->getMessage(),
-            "flag" => $exceptionItem->getSeverityConstant(),
-            "file" => $exception->getFile(),
-            "line" => $exception->getLine(),
-            "code" => $exception->getCode(),
+            "status" => $exception->getStatus(),
+            "message" => $throwable->getMessage(),
+            "flag" => $exception->getSeverityConstant(),
+            "file" => $throwable->getFile(),
+            "line" => $throwable->getLine(),
+            "code" => $throwable->getCode(),
             "trace" => $trace,
         ]);
 
         if ($jsonString === false) {
-            throw new \RuntimeException('JSON encoding failed: ' . json_last_error_msg(), json_last_error());
+            throw new RuntimeException('JSON encoding failed: ' . json_last_error_msg(), json_last_error());
         }
-
-        $this->getHttp()->response()->getBody()->write($jsonString);
-        $this->getHttp()->response()->withHeader('content-type', 'application/json; charset=utf-8');
-        $this->emitter($exceptionItem);
+        return $jsonString;
     }
 }
