@@ -32,8 +32,6 @@ final class HtmlHandler extends AbstractHandler implements HandlerInterface
     /** @var string */
     public const JS_FILE = 'main.js';
 
-    protected static bool $enabledTraceLines = true;
-
     /**
      * Exception handler output
      *
@@ -41,7 +39,8 @@ final class HtmlHandler extends AbstractHandler implements HandlerInterface
      * @return void
      * @throws ErrorException
      */
-    public function exceptionHandler(Throwable $exception): void
+    #[\Override]
+    protected function renderException(Throwable $exception): void
     {
         $exceptionItem = new ExceptionItem($exception);
         $this->getHttp()->response()->getBody()->write($this->document($exceptionItem));
@@ -57,7 +56,7 @@ final class HtmlHandler extends AbstractHandler implements HandlerInterface
      */
     protected function document(ExceptionItem $exception): string
     {
-        $trace = $exception->getTrace($this->getMaxTraceLevel());
+        $trace = $this->enabledTraceLines ? $exception->getTrace($this->getMaxTraceLevel()) : [];
         $codeBlockArr = $this->getTraceCodeBlock($trace);
         $port = $this->getHttp()->request()->getUri()->getPort();
         if ($port === null) {

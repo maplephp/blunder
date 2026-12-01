@@ -26,7 +26,7 @@ use Throwable;
 final class SilentHandler extends TextHandler implements HandlerInterface
 {
     protected bool $showFatalErrors;
-    protected static bool $enabledTraceLines = false;
+    protected bool $enabledTraceLines = false;
 
     /**
      * The SilentHandler will Silence all none fatal errors
@@ -46,12 +46,13 @@ final class SilentHandler extends TextHandler implements HandlerInterface
      * @return void
      * @throws ErrorException
      */
-    public function exceptionHandler(Throwable $exception): void
+    #[\Override]
+    protected function renderException(Throwable $exception): void
     {
         $exceptionItem = new ExceptionItem($exception);
         if ($this->showFatalErrors && ($exceptionItem->isLevelFatal() || $exceptionItem->getStatus() === "error")) {
             // Event is trigger inside "exceptionHandler".
-            parent::exceptionHandler($exception);
+            parent::renderException($exception);
         } else {
             if (is_callable($this->eventCallable)) {
                 call_user_func_array($this->eventCallable, [$exceptionItem, $this->http]);

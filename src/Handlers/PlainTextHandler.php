@@ -29,7 +29,8 @@ final class PlainTextHandler extends TextHandler implements HandlerInterface
      * @param Throwable $exception
      * @return void
      */
-    public function exceptionHandler(Throwable $exception): void
+    #[\Override]
+    protected function renderException(Throwable $exception): void
     {
         $exceptionItem = new ExceptionItem($exception);
         $this->getHttp()->response()->getBody()->write(strip_tags($this->getErrorMessage($exceptionItem)));

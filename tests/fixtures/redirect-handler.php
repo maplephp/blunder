@@ -24,7 +24,7 @@ $redirect = static function (int $severity, string $message, string $file, int $
             $file === __FILE__ && $line === $warningLine,
         'delegate' => false,
         'handle' => null,
-        'replace' => new PlainTextHandler(),
+        'replace' => (new PlainTextHandler())->setExitCode(99),
         'replace-and-exit' => $alternate,
     };
 };

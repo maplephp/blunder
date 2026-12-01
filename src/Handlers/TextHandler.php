@@ -25,15 +25,14 @@ use Throwable;
 
 class TextHandler extends AbstractHandler implements HandlerInterface
 {
-    protected static bool $enabledTraceLines = true;
-
     /**
      * Exception handler output
      *
      * @param Throwable $exception
      * @return void
      */
-    public function exceptionHandler(Throwable $exception): void
+    #[\Override]
+    protected function renderException(Throwable $exception): void
     {
         $exceptionItem = new ExceptionItem($exception);
         $this->getHttp()->response()->getBody()->write("<pre>" . $this->getErrorMessage($exceptionItem) . "</pre>");
@@ -46,6 +45,7 @@ class TextHandler extends AbstractHandler implements HandlerInterface
      * @param ExceptionItem|Throwable $exception
      * @return string
      */
+    #[\Override]
     protected function getErrorMessage(ExceptionItem|Throwable $exception): string
     {
         if ($exception instanceof Throwable) {
@@ -53,11 +53,11 @@ class TextHandler extends AbstractHandler implements HandlerInterface
         }
 
         $traceLine = "#%s %s(%s): %s(%s)";
-        $msg = "<strong>PHP Fatal error:</strong>  Uncaught exception '%s (%s)' with message '%s' in %s:<strong>%s</strong>\nStack trace:\n%s\n  thrown in %s on <strong>line %s</strong>";
+        $msg = "<strong>PHP Fatal error:</strong>  Uncaught exception '%s (%s)' with message '%s' in %s:<strong>%s</strong>%s\n  thrown in %s on <strong>line %s</strong>";
 
         $key = 0;
         $result = [];
-        $trace = $exception->getTrace($this->getMaxTraceLevel());
+        $trace = $this->enabledTraceLines ? $exception->getTrace($this->getMaxTraceLevel()) : [];
         //$severityLevel = $exception->getSeverity();
 
         foreach ($trace as $key => $stackPoint) {
@@ -74,7 +74,11 @@ class TextHandler extends AbstractHandler implements HandlerInterface
         }
 
         // trace always ends with {main}
-        $result[] = '#' . ((int)$key + 1) . ' {main}';
+        $stack = '';
+        if ($this->enabledTraceLines) {
+            $result[] = '#' . ((int)$key + 1) . ' {main}';
+            $stack = "\nStack trace:\n" . implode("\n", $result);
+        }
 
         // write trace-lines into main template
         return sprintf(
@@ -84,7 +88,7 @@ class TextHandler extends AbstractHandler implements HandlerInterface
             $exception->getMessage(),
             $exception->getFile(),
             $exception->getLine(),
-            implode("\n", $result),
+            $stack,
             $exception->getFile(),
             $exception->getLine()
         );

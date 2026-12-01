@@ -35,6 +35,10 @@ enum BlunderErrorType
     case RECOVERABLE_ERROR;
     case DEPRECATED;
     case USER_DEPRECATED;
+    case STRICT;
+
+    // PHP 8.4 deprecated E_STRICT and removed it from E_ALL.
+    private const LEGACY_STRICT_LEVEL = 2048;
 
     /**
      * A single source of truth for constant value, constant name, and title.
@@ -58,24 +62,27 @@ enum BlunderErrorType
         'DEPRECATED' => [E_DEPRECATED, 'E_DEPRECATED', 'Deprecated notice'],
         'USER_DEPRECATED' => [E_USER_DEPRECATED, 'E_USER_DEPRECATED', 'User deprecated notice'],
         'E_ALL' => [E_ALL, 'E_ALL', 'All'],
+        'STRICT' => [self::LEGACY_STRICT_LEVEL, 'E_STRICT', 'Strict standards'],
     ];
 
 
     /**
-     * Retrieve all PHP constant values that are mapped, either preserving the original keys or as a flat list.
+     * List the severities in this PHP version's E_ALL mask, plus E_ALL itself.
      *
-     * @param bool $preserveKeys If true, retains the original keys. Otherwise, returns a flat indexed array.
-     * @return array<int> List of PHP constant values.
+     * @param bool $preserveKeys If true, key each value by its enum name or the E_ALL selector.
+     * @return array<array-key, int> PHP error constants keyed by name or indexed from zero.
+     * @psalm-return ($preserveKeys is true ? array<string, int> : list<int>)
      */
     public static function getAllErrorLevels(bool $preserveKeys = false): array
     {
-        $items = self::MAP;
-        array_shift($items);
-        $arr = array_map(fn ($item) => $item[0], $items);
-        if ($preserveKeys) {
-            return $arr;
+        $levels = [];
+        foreach (self::MAP as $name => [$level]) {
+            if ($level !== 0 && ($level & E_ALL) === $level) {
+                $levels[$name] = $level;
+            }
         }
-        return array_values($arr);
+
+        return $preserveKeys ? $levels : array_values($levels);
     }
 
     /**
@@ -122,12 +129,25 @@ enum BlunderErrorType
      */
     public static function fromErrorLevel(int $errno): self
     {
-        $cases = self::cases();
-        foreach ($cases as $case) {
+        if (($errno & E_ALL) !== $errno) {
+            return self::FALLBACK;
+        }
+        foreach (self::cases() as $case) {
             if ($case->getErrorLevel() === $errno) {
                 return $case;
             }
         }
-        return reset($cases);
+        return self::FALLBACK;
+    }
+
+    /**
+     * Check if PHP's native handling of this severity aborts execution.
+     *
+     * @param int $level One PHP error constant, as reported by an error handler or error_get_last().
+     * @return bool Whether the severity is fatal when PHP handles it.
+     */
+    public static function isFatalLevel(int $level): bool
+    {
+        return in_array($level, [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR, E_RECOVERABLE_ERROR], true);
     }
 }

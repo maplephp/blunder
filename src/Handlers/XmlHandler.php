@@ -24,17 +24,16 @@ use Throwable;
 
 final class XmlHandler extends AbstractHandler implements HandlerInterface
 {
-    protected static bool $enabledTraceLines = true;
-
     /**
      * Exception handler output
      * @param Throwable $exception
      * @return void
      */
-    public function exceptionHandler(Throwable $exception): void
+    #[\Override]
+    protected function renderException(Throwable $exception): void
     {
         $exceptionItem = new ExceptionItem($exception);
-        $trace = $exceptionItem->getTrace($this->getMaxTraceLevel());
+        $trace = $this->enabledTraceLines ? $exceptionItem->getTrace($this->getMaxTraceLevel()) : [];
         $exceptionItem = new ExceptionItem($exception);
 
         $xml = new SimpleXMLElement('<xml/>');

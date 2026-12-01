@@ -20,7 +20,8 @@ namespace MaplePHP\Blunder\Handlers;
 
 use BadMethodCallException;
 use Closure;
-use ErrorException;
+use LogicException;
+use MaplePHP\Blunder\Enums\BlunderErrorType;
 use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Exceptions\BlunderErrorException;
 use MaplePHP\Blunder\HttpMessaging;
@@ -28,6 +29,7 @@ use MaplePHP\Blunder\Interfaces\AbstractHandlerInterface;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
 use MaplePHP\Blunder\Interfaces\HttpMessagingInterface;
 use MaplePHP\Blunder\SeverityLevelPool;
+use MaplePHP\Blunder\Support\FallbackRenderer;
 use Psr\Http\Message\StreamInterface;
 use Throwable;
 
@@ -39,8 +41,8 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      */
     protected const MAX_TRACE_LEVEL = 40;
 
-    protected static ?int $exitCode = null;
-    protected static bool $enabledTraceLines = true;
+    protected ?int $exitCode = null;
+    protected bool $enabledTraceLines = true;
 
     protected bool $throwException = true;
     protected ?Throwable $exception = null;
@@ -48,6 +50,8 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     protected ?Closure $eventCallable = null;
     protected ?SeverityLevelPool $severityLevelPool = null;
     protected int $severity = E_ALL;
+    private bool $exitDeferred = false;
+    private static bool $rendering = false;
 
     /**
      * Sets the exit code to be used when an error occurs.
@@ -57,13 +61,23 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param int|bool|null $code The exit code to use.
      * @return $this
      */
+    #[\Override]
     public function setExitCode(int|null|bool $code): self
     {
         if (is_bool($code)) {
             $code = ($code === false) ? null : 1;
         }
-        self::$exitCode = $code;
+        $this->exitCode = $code;
         return $this;
+    }
+
+    /**
+     * Read the exit status currently configured on this handler.
+     * @return int|null The exit status, or null when exit is disabled.
+     */
+    public function getConfiguredExitCode(): ?int
+    {
+        return $this->exitCode;
     }
 
     /**
@@ -73,7 +87,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      */
     public function enableTraceLines(bool $enable): self
     {
-        self::$enabledTraceLines = $enable;
+        $this->enabledTraceLines = $enable;
         return $this;
     }
 
@@ -85,7 +99,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      */
     protected function getMaxTraceLevel(): int
     {
-        return (self::$enabledTraceLines) ? static::MAX_TRACE_LEVEL : 0;
+        return ($this->enabledTraceLines) ? static::MAX_TRACE_LEVEL : 0;
     }
 
     /**
@@ -94,6 +108,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param Closure $event
      * @return void
      */
+    #[\Override]
     public function event(Closure $event): void
     {
         $this->eventCallable = $event;
@@ -104,6 +119,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param HttpMessagingInterface $http
      * @return void
      */
+    #[\Override]
     public function setHttp(HttpMessagingInterface $http): void
     {
         $this->http = $http;
@@ -113,6 +129,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * Get PSR-7 HTTP message instance
      * @return HttpMessagingInterface
      */
+    #[\Override]
     public function getHttp(): HttpMessagingInterface
     {
         if (!($this->http instanceof HttpMessagingInterface)) {
@@ -151,6 +168,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param SeverityLevelPool $severity
      * @return self
      */
+    #[\Override]
     final public function setSeverity(SeverityLevelPool $severity): self
     {
         $this->severityLevelPool = $severity;
@@ -169,31 +187,78 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @return bool
      * @throws Throwable
      */
+    #[\Override]
     public function errorHandler(int $errNo, string $errStr, string $errFile, int $errLine = 0, array $context = []): bool
     {
-
-        if ($errNo & error_reporting()) {
-            // Redirect to PHP error
-            $redirectHandler = $this->redirectExceptionHandler($errNo, $errStr, $errFile, $errLine, $context);
-            if ($redirectHandler !== null) {
-                return $redirectHandler;
-            }
-            /*
-            if (in_array($errNo, [E_USER_WARNING, E_USER_NOTICE, E_WARNING, E_NOTICE], true)) {
-                return true;
-            }
-             */
-            $this->cleanOutputBuffers();
-            $this->exception = new BlunderErrorException($errStr, 0, $errNo, $errFile, $errLine);
-            if ($this->throwException) {
-                $this->exception->setPrettyMessage($this->getErrorMessage($this->exception));
-                throw $this->exception;
-            } else {
-                $this->exceptionHandler($this->exception);
-            }
+        if (($errNo & error_reporting()) === 0) {
+            return false;
+        }
+        if ($this->severityLevelPool?->isSilenced($errFile, $errNo) === true) {
             return true;
         }
-        return false;
+
+        $redirectHandler = $this->redirectExceptionHandler($errNo, $errStr, $errFile, $errLine, $context);
+        if ($redirectHandler !== null) {
+            return $redirectHandler;
+        }
+
+        // PHP 8.4 raises its deprecation before the E_USER_ERROR itself. Let PHP report an unredirected notice.
+        if ($errNo === E_DEPRECATED && str_starts_with($errStr, 'Passing E_USER_ERROR to trigger_error() is deprecated')) {
+            return false;
+        }
+
+        $exception = $this->exception = new BlunderErrorException($errStr, 0, $errNo, $errFile, $errLine);
+        if ($this->throwException) {
+            try {
+                $exception->setPrettyMessage($this->getErrorMessage($exception));
+            } catch (Throwable) {
+                // Preserve the catchable PHP error if an optional pretty message cannot be produced.
+            }
+            throw $exception;
+        }
+
+        $this->exceptionHandler($exception);
+        return true;
+    }
+
+    /**
+     * Render an exception once and report the original error if the renderer fails.
+     *
+     * @param Throwable $exception The exception to render.
+     * @return void
+     * @throws LogicException If invoked from another active renderer.
+     */
+    #[\Override]
+    public function exceptionHandler(Throwable $exception): void
+    {
+        if (self::$rendering) {
+            throw new LogicException('Blunder is already rendering an exception.');
+        }
+
+        self::$rendering = true;
+        try {
+            $this->renderException($exception);
+        } catch (Throwable $failure) {
+            if ($this->exitDeferred) {
+                throw $failure;
+            }
+            FallbackRenderer::write($exception);
+            $this->sendExitCode();
+        } finally {
+            self::$rendering = false;
+        }
+    }
+
+    /**
+     * Render an exception from within the guarded dispatch.
+     *
+     * @param Throwable $exception Exception provided by the caller or PHP.
+     * @return void
+     * @throws LogicException If the handler implements neither rendering entry point.
+     */
+    protected function renderException(Throwable $exception): void
+    {
+        throw new LogicException('The Blunder handler does not implement a renderer.');
     }
 
     /**
@@ -205,7 +270,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      * @param int $errLine
      * @param array $context
      * @return bool|null
-     * @throws ErrorException
+     * @throws Throwable If the redirect callback throws.
      */
     public function redirectExceptionHandler(
         int $errNo,
@@ -221,8 +286,8 @@ abstract class AbstractHandler implements AbstractHandlerInterface
                 if ($ret !== null) {
                     if ($ret instanceof HandlerInterface) {
                         $exception = new BlunderErrorException($errStr, 0, $errNo, $errFile, $errLine);
-                        $ret->exceptionHandler($exception);
-                        exit;
+                        $this->renderRedirect($ret, $exception);
+                        return true;
                     }
                     return !!$ret;
                 }
@@ -232,26 +297,52 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     }
 
     /**
-     * Shutdown handler
+     * Render a native fatal error that belongs to this handler.
      *
+     * @return void
      * @throws Throwable
      */
+    #[\Override]
     public function shutdownHandler(): void
     {
-        $this->throwException = false;
         $error = error_get_last();
-        if ($error) {
-            $item = new ExceptionItem(new ErrorException());
-            if ($item->isLevelFatal() && ($error['type'] & $this->severity) !== 0) {
-                $this->errorHandler(
-                    $error['type'],
-                    $error['message'],
-                    $error['file'],
-                    $error['line']
-                );
-            }
-            $this->sendExitCode();
+        $pool = $this->severityLevelPool;
+        if ($error === null || !BlunderErrorType::isFatalLevel($error['type']) || ($error['type'] & error_reporting()) === 0 ||
+            ($error['type'] & ($pool?->getSeverityLevelMask() ?? $this->severity)) === 0) {
+            return;
         }
+        if ($pool !== null && ($pool->hasRemovedSeverity($error['type']) || $pool->isSilenced($error['file'], $error['type']))) {
+            return;
+        }
+
+        $this->exception = new BlunderErrorException($error['message'], 0, $error['type'], $error['file'], $error['line']);
+        $this->exceptionHandler($this->exception);
+        $this->sendExitCode();
+    }
+
+    /**
+     * Render with the selected handler and then apply the original handler's exit code.
+     *
+     * @param HandlerInterface $handler Alternate handler selected by the redirect callback.
+     * @param BlunderErrorException $exception The error passed to the alternate handler.
+     * @return void
+     */
+    private function renderRedirect(HandlerInterface $handler, BlunderErrorException $exception): void
+    {
+        $previousExitDeferred = $handler instanceof self && $handler->exitDeferred;
+        if ($handler instanceof self) {
+            $handler->exitDeferred = true;
+        }
+        try {
+            $handler->exceptionHandler($exception);
+        } catch (Throwable) {
+            FallbackRenderer::write($exception);
+        } finally {
+            if ($handler instanceof self) {
+                $handler->exitDeferred = $previousExitDeferred;
+            }
+        }
+        $this->sendExitCode();
     }
 
     /**
@@ -262,7 +353,6 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      */
     protected function emitter(ExceptionItem $exceptionItem): void
     {
-        //$this->cleanOutputBuffers();
         $response = $this->getHttp()->response()->withoutHeader('location');
 
 	    if (!headers_sent()) {
@@ -288,8 +378,8 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      */
     protected function sendExitCode(): void
     {
-        if (self::$exitCode !== null) {
-            exit(self::$exitCode);
+        if ($this->exitCode !== null && !$this->exitDeferred) {
+            exit($this->exitCode);
         }
     }
 
@@ -311,10 +401,12 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      */
     final public function cleanOutputBuffers(): void
     {
-        if (ob_get_level() > 0) {
-            while (ob_get_level() > 0) {
-                ob_end_clean();
+        while (ob_get_level() > 0) {
+            $flags = ob_get_status()['flags'] ?? 0;
+            if (!is_int($flags) || ($flags & PHP_OUTPUT_HANDLER_REMOVABLE) === 0) {
+                return;
             }
+            ob_end_clean();
         }
     }
 }

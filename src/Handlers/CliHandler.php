@@ -21,14 +21,12 @@ namespace MaplePHP\Blunder\Handlers;
 use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Exceptions\BlunderSoftException;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
-use MaplePHP\Blunder\SeverityLevelPool;
 use MaplePHP\Prompts\Themes\Ansi;
 use Throwable;
 
 final class CliHandler extends TextHandler implements HandlerInterface
 {
-    protected static ?Ansi $ansi = null;
-    protected static bool $enabledTraceLines = true;
+    protected ?Ansi $ansi = null;
 
     /**
      * Exception handler output
@@ -36,7 +34,8 @@ final class CliHandler extends TextHandler implements HandlerInterface
      * @param Throwable $exception
      * @return void
      */
-    public function exceptionHandler(Throwable $exception): void
+    #[\Override]
+    protected function renderException(Throwable $exception): void
     {
         $exceptionItem = new ExceptionItem($exception);
         $this->getHttp()->response()->getBody()->write($this->getErrorMessage($exceptionItem));
@@ -49,6 +48,7 @@ final class CliHandler extends TextHandler implements HandlerInterface
      * @param ExceptionItem|Throwable $exception
      * @return string
      */
+    #[\Override]
     public function getErrorMessage(ExceptionItem|Throwable $exception): string
     {
         if ($exception instanceof Throwable) {
@@ -56,22 +56,22 @@ final class CliHandler extends TextHandler implements HandlerInterface
         }
 
         $msg = "\n";
-        $msg .= self::ansi()->red("%s ") . self::ansi()->italic("(%s)") . ": ";
-        $msg .= self::ansi()->bold("%s ") . " \n\n";
-        $msg .= self::ansi()->bold("File: ") . "%s:" . self::ansi()->bold("%s") . "\n\n";
+        $msg .= $this->ansi()->red("%s ") . $this->ansi()->italic("(%s)") . ": ";
+        $msg .= $this->ansi()->bold("%s ") . " \n\n";
+        $msg .= $this->ansi()->bold("File: ") . "%s:" . $this->ansi()->bold("%s") . "\n\n";
         //$severityLevel = $exception->getSeverity();
 
         $result = [];
-        if (self::$enabledTraceLines) {
+        if ($this->enabledTraceLines) {
             $trace = $exception->getTrace($this->getMaxTraceLevel());
             $result = $this->getTraceResult($trace);
-            $msg .= self::ansi()->bold("Stack trace:") . "\n";
+            $msg .= $this->ansi()->bold("Stack trace:") . "\n";
             $msg .= "%s\n";
         }
 
-        $message = preg_replace('/[^\S\n]+/', ' ', (string)$exception->getMessage());
+        $message = preg_replace('/[^\S\n]+/', ' ', $exception->getMessage()) ?? $exception->getMessage();
         if ($exception->getException() instanceof BlunderSoftException) {
-            return self::ansi()->style(["bold", "red"], "Notice: ") . $message;
+            return $this->ansi()->style(["bold", "red"], "Notice: ") . $message;
         }
         return sprintf(
             $msg,
@@ -99,12 +99,12 @@ final class CliHandler extends TextHandler implements HandlerInterface
         }
 
         $msg = "\n";
-        $msg .= self::ansi()->red("%s ") . self::ansi()->italic("(%s)") . ": ";
-        $msg .= self::ansi()->bold("%s ");
+        $msg .= $this->ansi()->red("%s ") . $this->ansi()->italic("(%s)") . ": ";
+        $msg .= $this->ansi()->bold("%s ");
 
-        $message = preg_replace('/[^\S\n]+/', ' ', (string)$exception->getMessage());
+        $message = preg_replace('/[^\S\n]+/', ' ', $exception->getMessage()) ?? $exception->getMessage();
         if ($exception->getException() instanceof BlunderSoftException) {
-            return self::ansi()->style(["bold", "red"], "Notice: ") . $message;
+            return $this->ansi()->style(["bold", "red"], "Notice: ") . $message;
         }
         return sprintf(
                 $msg,
@@ -123,7 +123,7 @@ final class CliHandler extends TextHandler implements HandlerInterface
     {
         $key = 0;
         $result = [];
-        $traceLine = self::ansi()->bold("#%s ") . "%s:" . self::ansi()->bold("%s") . ": %s(%s)";
+        $traceLine = $this->ansi()->bold("#%s ") . "%s:" . $this->ansi()->bold("%s") . ": %s(%s)";
         foreach ($traceArr as $key => $stackPoint) {
             if (is_array($stackPoint)) {
                 $args = is_array($stackPoint['args']) ? $stackPoint['args'] : [];
@@ -138,7 +138,7 @@ final class CliHandler extends TextHandler implements HandlerInterface
             }
         }
         // trace always ends with {main}
-        $result[] = self::ansi()->bold('#' . ((int)$key + 1)). ' {main}';
+        $result[] = $this->ansi()->bold('#' . ((int)$key + 1)). ' {main}';
 
         return $result;
     }
@@ -158,15 +158,11 @@ final class CliHandler extends TextHandler implements HandlerInterface
     }
 
     /**
-     * Get ansi immutable instance
-     * @return Ansi
+     * Get this handler's terminal formatter.
+     * @return Ansi The cached formatter, created when first used.
      */
-    protected static function ansi(): Ansi
+    protected function ansi(): Ansi
     {
-        if (self::$ansi === null) {
-            self::$ansi = new Ansi();
-        }
-
-        return self::$ansi;
+        return $this->ansi ??= new Ansi();
     }
 }

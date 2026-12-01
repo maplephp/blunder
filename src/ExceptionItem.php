@@ -34,6 +34,13 @@ final class ExceptionItem
 
     private ?BlunderErrorType $severityError;
 
+    /**
+     * Wrap a Throwable and associate it with a severity pool.
+     *
+     * @param Throwable $exception Throwable to report and inspect.
+     * @param SeverityLevelPool|null $pool Severity configuration. Null creates a default pool.
+     * @return void
+     */
     public function __construct(Throwable $exception, ?SeverityLevelPool $pool = null)
     {
         $this->exception = $exception;
@@ -48,7 +55,7 @@ final class ExceptionItem
     /**
      * Will return an error message
      *
-     * @return string
+     * @return string The wrapped exception's message.
      */
     public function __toString(): string
     {
@@ -58,9 +65,10 @@ final class ExceptionItem
     /**
      * Access the exception
      *
-     * @param string $name
-     * @param array $args
-     * @return mixed
+     * @param string $name Name of the method on the wrapped Throwable.
+     * @param array<array-key, mixed> $args Arguments to pass to that method.
+     * @return mixed The method's return value.
+     * @throws BadMethodCallException If the wrapped Throwable does not define the method.
      */
     public function __call(string $name, array $args): mixed
     {
@@ -73,7 +81,7 @@ final class ExceptionItem
     /**
      * Get Exception
      *
-     * @return Throwable
+     * @return Throwable The original Throwable.
      */
     public function getException(): Throwable
     {
@@ -83,7 +91,7 @@ final class ExceptionItem
     /**
      * Get Severity Pool
      *
-     * @return SeverityLevelPool
+     * @return SeverityLevelPool The severity pool associated with this item.
      */
     public function getSeverityPool(): SeverityLevelPool
     {
@@ -93,7 +101,7 @@ final class ExceptionItem
     /**
      * Get an exception type
      *
-     * @return string
+     * @return string The fully qualified name of the wrapped exception's class.
      */
     public function getType(): string
     {
@@ -103,7 +111,7 @@ final class ExceptionItem
     /**
      * Delete a severity level
      *
-     * @return bool
+     * @return bool Whether the item's severity was removed from the pool.
      */
     public function deleteSeverity(): bool
     {
@@ -113,7 +121,7 @@ final class ExceptionItem
     /**
      * Check if an error type is supported
      *
-     * @return bool
+     * @return bool Whether the item's severity is in the allowed list.
      */
     public function hasSeverity(): bool
     {
@@ -123,7 +131,7 @@ final class ExceptionItem
     /**
      * Get severity level title name if severity is callable else will return an exception type
      *
-     * @return string|null
+     * @return string|null PHP severity name, exception class when no code is set, or null for an unknown code.
      */
     public function getSeverity(): ?string
     {
@@ -135,8 +143,9 @@ final class ExceptionItem
     }
 
     /**
-     * Get severity level title name
-     * @return int
+     * Get the numeric severity flag.
+     *
+     * @return int PHP error constant, or zero when the Throwable carries no severity.
      */
     public function getMask(): int
     {
@@ -147,7 +156,7 @@ final class ExceptionItem
      * This will return a status for severity flag that will follow and return a
      * status title that follows PSR-3 log for easily logging errors
      *
-     * @return string
+     * @return string PSR-3 log level for this item.
      */
     public function getStatus(): string
     {
@@ -164,7 +173,7 @@ final class ExceptionItem
     /**
      * Will return an expected severity type as enum
      *
-     * @return BlunderErrorType
+     * @return BlunderErrorType The error type of an ErrorException, or the default ERROR type for other Throwables.
      */
     public function getSeverityError(): BlunderErrorType
     {
@@ -178,7 +187,7 @@ final class ExceptionItem
     /**
      * Get severity flag title
      *
-     * @return string|null
+     * @return string|null PHP constant name supplied by the severity type.
      */
     public function getSeverityConstant(): ?string
     {
@@ -188,7 +197,7 @@ final class ExceptionItem
     /**
      * Create a title from exception severity
      *
-     * @return string
+     * @return string Human-readable severity title.
      */
     public function getSeverityTitle(): string
     {
@@ -199,8 +208,8 @@ final class ExceptionItem
     /**
      * Get a trace line with filtered arguments and max length
      *
-     * @param int $maxTraceLevel
-     * @return array
+     * @param int $maxTraceLevel Maximum trace depth. Zero leaves the depth unlimited.
+     * @return array Trace frames keyed by position, with argument values replaced by their type names.
      */
     public function getTrace(int $maxTraceLevel = 0): array
     {
@@ -234,8 +243,8 @@ final class ExceptionItem
     /**
      * Get an exception array with the right items
      *
-     * @param array $arr
-     * @return array
+     * @param array $arr Available stack frame fields to merge over the defaults.
+     * @return array Stack frame with file, line, class, function, type and args fields.
      */
     public function pollyFillException(array $arr): array
     {
@@ -250,19 +259,12 @@ final class ExceptionItem
     }
 
     /**
-     * Check if the error is a fatal error
+     * Check if PHP's native handling of the wrapped severity aborts execution.
      *
-     * @return bool
+     * @return bool Whether the wrapped Throwable carries a PHP fatal severity.
      */
     final public function isLevelFatal(): bool
     {
-        $errors = E_ERROR;
-        $errors |= E_PARSE;
-        $errors |= E_CORE_ERROR;
-        $errors |= E_CORE_WARNING;
-        $errors |= E_COMPILE_ERROR;
-        $errors |= E_COMPILE_WARNING;
-
-        return ($this->flag & $errors) > 0;
+        return BlunderErrorType::isFatalLevel($this->flag);
     }
 }

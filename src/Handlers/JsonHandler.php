@@ -23,17 +23,16 @@ use Throwable;
 
 final class JsonHandler extends AbstractHandler implements HandlerInterface
 {
-    protected static bool $enabledTraceLines = true;
-
     /**
      * Exception handler output
      * @param Throwable $exception
      * @return void
      */
-    public function exceptionHandler(Throwable $exception): void
+    #[\Override]
+    protected function renderException(Throwable $exception): void
     {
         $exceptionItem = new ExceptionItem($exception);
-        $trace = $exceptionItem->getTrace($this->getMaxTraceLevel());
+        $trace = $this->enabledTraceLines ? $exceptionItem->getTrace($this->getMaxTraceLevel()) : [];
 
         $jsonString = json_encode([
             "status" => $exceptionItem->getStatus(),
