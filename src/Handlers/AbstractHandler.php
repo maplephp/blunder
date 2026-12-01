@@ -21,6 +21,7 @@ namespace MaplePHP\Blunder\Handlers;
 use BadMethodCallException;
 use Closure;
 use LogicException;
+use MaplePHP\Blunder\CapturedError;
 use MaplePHP\Blunder\Enums\BlunderErrorType;
 use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Exceptions\BlunderErrorException;
@@ -29,10 +30,15 @@ use MaplePHP\Blunder\Interfaces\AbstractHandlerInterface;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
 use MaplePHP\Blunder\Interfaces\HttpMessagingInterface;
 use MaplePHP\Blunder\SeverityLevelPool;
+use MaplePHP\Blunder\Support\DispatchUnavailable;
 use MaplePHP\Blunder\Support\ErrorResponse;
 use MaplePHP\Blunder\Support\FallbackRenderer;
+use MaplePHP\Blunder\Support\HandlerFactory;
+use MaplePHP\Blunder\Support\HttpStatusResolver;
+use MaplePHP\Blunder\Support\NativePhpRuntime;
 use MaplePHP\Blunder\Support\PhpResponseOutput;
 use MaplePHP\Blunder\Support\PreparedHttpMessaging;
+use MaplePHP\Blunder\Support\ProductionRenderer;
 use MaplePHP\Blunder\Support\ResponseEmitter;
 use MaplePHP\Blunder\Support\ResponseOutput;
 use Psr\Http\Message\ResponseInterface;
@@ -53,14 +59,21 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     protected ?int $exitCode = null;
     protected bool $enabledTraceLines = true;
     protected ?string $projectRoot = null;
+    protected bool $production = false;
 
     protected bool $throwException = true;
     protected ?Throwable $exception = null;
     protected ?HttpMessagingInterface $http = null;
     protected ?Closure $eventCallable = null;
+    /** @var list<Closure> */
+    private array $eventListeners = [];
     protected ?SeverityLevelPool $severityLevelPool = null;
     protected int $severity = E_ALL;
     private ?HttpMessagingInterface $dispatchHttp = null;
+    /** @var (Closure(ExceptionItem, ?HttpMessagingInterface, ?ResponseInterface): void)|null */
+    private ?Closure $runNotification = null;
+    /** @var (Closure(Throwable, ?HandlerInterface): void)|null */
+    private ?Closure $errorRoute = null;
     private bool $exitDeferred = false;
     private static bool $rendering = false;
 
@@ -89,6 +102,17 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     public function getConfiguredExitCode(): ?int
     {
         return $this->exitCode;
+    }
+
+    /**
+     * Configure whether direct formatter helpers may reveal exception details.
+     * @param bool $production True for generic reports.
+     * @return void
+     * @internal
+     */
+    final public function setProductionMode(bool $production): void
+    {
+        $this->production = $production;
     }
 
     /**
@@ -134,6 +158,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     public function event(Closure $event): void
     {
         $this->eventCallable = $event;
+        $this->eventListeners[] = $event;
     }
 
     /**
@@ -155,6 +180,69 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     public function getHttp(): HttpMessagingInterface
     {
         return $this->dispatchHttp ?? ($this->http ??= new HttpMessaging());
+    }
+
+    /**
+     * Read the original HTTP context without creating a default for silent delivery.
+     * @return HttpMessagingInterface|null The original context, when configured or previously created.
+     * @internal
+     */
+    final public function getConfiguredHttp(): ?HttpMessagingInterface
+    {
+        return $this->http;
+    }
+
+    /**
+     * Identify a formatter that can be composed without calling a legacy rendering override.
+     * @return bool True for the built-in formatters with controlled output.
+     * @internal
+     */
+    final public function supportsComposition(): bool
+    {
+        return in_array($this::class, [
+            CaptureHandler::class, CliHandler::class, HtmlHandler::class, JsonHandler::class,
+            NotAcceptableHandler::class, PlainTextHandler::class, SilentHandler::class,
+            TextHandler::class, XmlHandler::class,
+        ], true);
+    }
+
+    /**
+     * Let a Run apply its own exit policy around a legacy handler.
+     * @param Throwable $exception The exception to pass to the legacy handler.
+     * @return void
+     * @internal
+     */
+    final public function dispatchWithoutExit(Throwable $exception): void
+    {
+        $previous = $this->exitDeferred;
+        $this->exitDeferred = true;
+        try {
+                $this->exceptionHandler($exception);
+        } finally {
+            $this->exitDeferred = $previous;
+        }
+    }
+
+    /**
+     * Run a handler operation with an inherited HTTP context for one dispatch.
+     * @template TResult
+     * @param HttpMessagingInterface|null $http Run's original context, or null to retain the handler context.
+     * @param Closure(): TResult $operation Operation that uses the scoped context.
+     * @return TResult The operation's result.
+     * @internal
+     */
+    final public function withHttpContext(?HttpMessagingInterface $http, Closure $operation): mixed
+    {
+        if ($http === null) {
+            return $operation();
+        }
+        $original = $this->http;
+        $this->http = $http;
+        try {
+            return $operation();
+        } finally {
+            $this->http = $original;
+        }
     }
 
     /**
@@ -222,23 +310,65 @@ abstract class AbstractHandler implements AbstractHandlerInterface
             return $redirectHandler;
         }
 
+        $exception = new BlunderErrorException($errStr, 0, $errNo, $errFile, $errLine);
+        if (($errNo === E_DEPRECATED || $errNo === E_USER_DEPRECATED) && $this->collectDeprecation($exception)) {
+            return true;
+        }
+
         // PHP 8.4 raises its deprecation before the E_USER_ERROR itself. Let PHP report an unredirected notice.
         if ($errNo === E_DEPRECATED && str_starts_with($errStr, 'Passing E_USER_ERROR to trigger_error() is deprecated')) {
             return false;
         }
 
-        $exception = $this->exception = new BlunderErrorException($errStr, 0, $errNo, $errFile, $errLine);
+        $this->exception = $exception;
         if ($this->throwException) {
             try {
-                $exception->setPrettyMessage($this->getErrorMessage($exception));
+                $exception->setPrettyMessage($this->production ? ProductionRenderer::message() : $this->getErrorMessage($exception));
             } catch (Throwable) {
                 // Preserve the catchable PHP error if an optional pretty message cannot be produced.
             }
             throw $exception;
         }
 
-        $this->exceptionHandler($exception);
+        if ($this->errorRoute === null) {
+            $this->exceptionHandler($exception);
+        } else {
+            ($this->errorRoute)($exception, null);
+        }
         return true;
+    }
+
+    /**
+     * Record a deprecation in the severity pool when collection is enabled.
+     * @param BlunderErrorException $exception Converted PHP deprecation.
+     * @return bool True when the collector consumed the diagnostic.
+     */
+    private function collectDeprecation(BlunderErrorException $exception): bool
+    {
+        $pool = $this->severityLevelPool;
+        return $pool !== null && $pool->recordDeprecation(new ExceptionItem($exception, $pool));
+    }
+
+    /**
+     * Apply the usual PHP error policy and route immediate handling through the owning Run.
+     * @param int $severity PHP error level.
+     * @param string $message Error message supplied by PHP.
+     * @param string $file Error origin file.
+     * @param int $line Error origin line.
+     * @param Closure(Throwable, ?HandlerInterface): void $route Receives the error and an optional redirect target.
+     * @return bool False delegates to PHP. True consumes the error.
+     * @throws Throwable If the error policy converts the warning into a catchable exception.
+     * @internal
+     */
+    final public function routeError(int $severity, string $message, string $file, int $line, Closure $route): bool
+    {
+        $previous = $this->errorRoute;
+        $this->errorRoute = $route;
+        try {
+            return $this->errorHandler($severity, $message, $file, $line);
+        } finally {
+            $this->errorRoute = $previous;
+        }
     }
 
     /**
@@ -255,15 +385,33 @@ abstract class AbstractHandler implements AbstractHandlerInterface
             throw new LogicException('Blunder is already rendering an exception.');
         }
 
-        self::$rendering = true;
         try {
-            $this->renderException($exception);
+            $this->guarded(fn () => $this->renderException($exception));
         } catch (Throwable $failure) {
             if ($this->exitDeferred) {
                 throw $failure;
             }
-            FallbackRenderer::write($exception);
+            FallbackRenderer::write($exception, production: $this->production);
             $this->sendExitCode();
+        }
+    }
+
+    /**
+     * Run one built-in operation without allowing recursive rendering.
+     * @template TResult
+     * @param Closure(): TResult $operation Formatting or delivery operation.
+     * @return TResult The operation's result.
+     * @throws LogicException If invoked from another built-in render.
+     * @internal
+     */
+    final public function guarded(Closure $operation): mixed
+    {
+        if (self::$rendering) {
+            throw new DispatchUnavailable('Blunder is already rendering an exception.');
+        }
+        self::$rendering = true;
+        try {
+            return $operation();
         } finally {
             self::$rendering = false;
         }
@@ -279,21 +427,131 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      */
     protected function renderException(Throwable $exception): void
     {
-        $item = new ExceptionItem($exception);
-        $formatted = $this->formatException($item);
-        if ($formatted === null) {
-            $this->dispatchEvent($item, $this->http);
-            return;
+        $item = new ExceptionItem($exception, $this->severityLevelPool);
+        $report = $this->composeError($item, $this->production, $this->exitCode);
+        $this->deliverError($report, true);
+        if ($report->exitCode !== null) {
+            $this->sendExitCode();
         }
+    }
 
-        $http = $this->getHttp();
-        $response = $this->prepareResponse(ErrorResponse::prepare($http->response(), $formatted, $this->getContentType()));
-        $this->dispatchHttp = new PreparedHttpMessaging($http, $response);
+    /**
+     * Format the report without notifying listeners or performing output.
+     * @param ExceptionItem $item Error to format.
+     * @param bool $production True to bypass diagnostic formatters.
+     * @return string Formatted body, or an empty string for a silent handler.
+     * @internal
+     */
+    final public function formatOnly(ExceptionItem $item, bool $production): string
+    {
+        if (!$this->willFormatError($item) || ($production && $this instanceof SilentHandler)) {
+            return '';
+        }
+        $status = $this->responseStatus($item, $this->getHttp()->response()->getStatusCode());
+        return ($production ? $this->formatProduction($status) : $this->formatForStatus($item, $status)) ?? '';
+    }
+
+    /**
+     * Prepare an error result with the intended output and exit policy.
+     * @param ExceptionItem $item Error to report.
+     * @param bool $production True to use generic formatting and headers.
+     * @param int|null $exitCode Exit code supplied by the owning dispatch, or null to continue.
+     * @param bool $varyAccept True to add Accept to the response's existing Vary values.
+     * @return CapturedError Body, response and intended exit status, without dispatching them.
+     * @internal
+     */
+    final public function composeError(ExceptionItem $item, bool $production, ?int $exitCode, bool $varyAccept = false): CapturedError
+    {
+        if (!$this->willFormatError($item) || ($production && $this instanceof SilentHandler)) {
+            return new CapturedError($item, '', null, null);
+        }
+        $source = $this->getHttp()->response();
+        $status = $this->responseStatus($item, $source->getStatusCode());
+        $body = $production ? $this->formatProduction($status) : $this->formatForStatus($item, $status);
+        if ($body === null) {
+            return new CapturedError($item, '', null, null);
+        }
+        $response = ErrorResponse::prepare($source, $body, $this->getContentType(), $status, $production);
+        if (!$production || $this instanceof NotAcceptableHandler) {
+            $response = $this->prepareResponse($response);
+        }
+        if ($varyAccept) {
+            $response = HandlerFactory::varyByAccept($response);
+        }
+        return new CapturedError($item, $body, $response, $this instanceof CaptureHandler ? null : $exitCode);
+    }
+
+    /**
+     * Notify listeners and optionally emit a prepared report without applying its exit status.
+     * @param CapturedError $report Prepared error data.
+     * @param bool $emit True to send body and headers to the configured output.
+     * @param (Closure(ExceptionItem, ?HttpMessagingInterface, ?ResponseInterface): void)|null $notify Owning Run's listeners.
+     * @return CapturedError The report, refreshed after listeners for captured delivery.
+     * @internal
+     */
+    final public function deliverError(CapturedError $report, bool $emit, ?Closure $notify = null): CapturedError
+    {
+        $this->runNotification = $notify;
+        if ($report->response !== null) {
+            $this->dispatchHttp = new PreparedHttpMessaging($this->getHttp(), $report->response);
+        }
         try {
-            $this->emitter($item);
+            if ($emit && $report->response !== null && !$this instanceof CaptureHandler) {
+                $this->emitter($report->item);
+            } else {
+                $this->dispatchEvent($report->item, $this->http, $report->response);
+                $report = $report->refreshBody();
+            }
+            if ($this instanceof CaptureHandler) {
+                $this->remember($report);
+            }
+            return $report;
         } finally {
             $this->dispatchHttp = null;
+            $this->runNotification = null;
         }
+    }
+
+    /**
+     * Decide whether this formatter needs a response context for the error.
+     * @param ExceptionItem $item Error about to be formatted.
+     * @return bool True when this handler prepares a response.
+     */
+    protected function willFormatError(ExceptionItem $item): bool
+    {
+        return true;
+    }
+
+    /**
+     * Select the response status before formatting its content.
+     * @param ExceptionItem $item Error whose status contract may supply a code.
+     * @param int $originalStatus HTTP status of the configured response.
+     * @return int Effective HTTP status for this report.
+     */
+    protected function responseStatus(ExceptionItem $item, int $originalStatus): int
+    {
+        return HttpStatusResolver::resolve($item->getException(), $originalStatus);
+    }
+
+    /**
+     * Format an error using the selected HTTP status when the format needs it.
+     * @param ExceptionItem $item Error data to format.
+     * @param int $status Effective HTTP status.
+     * @return string|null Formatted body, or null for a silent response.
+     */
+    protected function formatForStatus(ExceptionItem $item, int $status): ?string
+    {
+        return $this->formatException($item);
+    }
+
+    /**
+     * Format a public response without calling any diagnostic formatter.
+     * @param int $status Effective HTTP status.
+     * @return string Generic message matching this handler's media type.
+     */
+    protected function formatProduction(int $status): string
+    {
+        return ProductionRenderer::format($this->getContentType(), $status);
     }
 
     /**
@@ -361,7 +619,11 @@ abstract class AbstractHandler implements AbstractHandlerInterface
                 if ($ret !== null) {
                     if ($ret instanceof HandlerInterface) {
                         $exception = new BlunderErrorException($errStr, 0, $errNo, $errFile, $errLine);
-                        $this->renderRedirect($ret, $exception);
+                        if ($this->errorRoute === null) {
+                            $this->renderRedirect($ret, $exception);
+                        } else {
+                            ($this->errorRoute)($exception, $ret);
+                        }
                         return true;
                     }
                     return !!$ret;
@@ -404,18 +666,23 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      */
     private function renderRedirect(HandlerInterface $handler, BlunderErrorException $exception): void
     {
-        $previousExitDeferred = $handler instanceof self && $handler->exitDeferred;
-        if ($handler instanceof self) {
-            $handler->exitDeferred = true;
+        if ($this->production && (!$handler instanceof self || !$handler->supportsComposition())) {
+            $handler = new PlainTextHandler();
         }
         try {
-            $handler->exceptionHandler($exception);
-        } catch (Throwable) {
-            FallbackRenderer::write($exception);
-        } finally {
             if ($handler instanceof self) {
-                $handler->exitDeferred = $previousExitDeferred;
+                $previousMode = $handler->production;
+                $handler->production = $this->production || $previousMode;
+                try {
+                    $handler->dispatchWithoutExit($exception);
+                } finally {
+                    $handler->production = $previousMode;
+                }
+            } else {
+                $handler->exceptionHandler($exception);
             }
+        } catch (Throwable) {
+            FallbackRenderer::write($exception, production: $this->production);
         }
         $this->sendExitCode();
     }
@@ -437,7 +704,9 @@ abstract class AbstractHandler implements AbstractHandlerInterface
             $http->request()->getMethod(),
             $this->dispatchHttp !== null
         );
-        $this->sendExitCode();
+        if ($this->dispatchHttp === null) {
+            $this->sendExitCode();
+        }
     }
 
     /**
@@ -450,11 +719,14 @@ abstract class AbstractHandler implements AbstractHandlerInterface
      */
     private function dispatchEvent(ExceptionItem $item, ?HttpMessagingInterface $http, ?ResponseInterface $response = null): void
     {
-        if ($response === null) {
-            $this->eventCallable?->__invoke($item, $http);
-        } else {
-            $this->eventCallable?->__invoke($item, $http, $response);
+        $listeners = $this->eventListeners;
+        if ($this->eventCallable !== null && !in_array($this->eventCallable, $listeners, true)) {
+            $listeners[] = $this->eventCallable;
         }
+        foreach ($listeners as $listener) {
+            $listener($item, $http, $response);
+        }
+        $this->runNotification?->__invoke($item, $http, $response);
     }
 
     /**
@@ -465,7 +737,7 @@ abstract class AbstractHandler implements AbstractHandlerInterface
     protected function sendExitCode(): void
     {
         if ($this->exitCode !== null && !$this->exitDeferred) {
-            exit($this->exitCode);
+            (new NativePhpRuntime())->terminate($this->exitCode);
         }
     }
 

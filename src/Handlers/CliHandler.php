@@ -22,6 +22,7 @@ use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Exceptions\BlunderSoftException;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
 use MaplePHP\Blunder\Support\PhpResponseOutput;
+use MaplePHP\Blunder\Support\ProductionRenderer;
 use MaplePHP\Blunder\Support\ResponseOutput;
 use MaplePHP\Blunder\Trace\FrameCollection;
 use MaplePHP\Prompts\Themes\Ansi;
@@ -76,7 +77,7 @@ final class CliHandler extends TextHandler implements HandlerInterface
     #[\Override]
     protected function formatException(ExceptionItem $exception): string
     {
-        return $this->getErrorMessage($exception);
+        return $this->formatReport($exception);
     }
 
     /**
@@ -87,7 +88,20 @@ final class CliHandler extends TextHandler implements HandlerInterface
     #[\Override]
     public function getErrorMessage(ExceptionItem|Throwable $exception): string
     {
+        if ($this->production) {
+            return ProductionRenderer::message();
+        }
         $item = $exception instanceof Throwable ? new ExceptionItem($exception) : $exception;
+        return $this->formatReport($item);
+    }
+
+    /**
+     * Format the detailed console report after the caller has selected development mode.
+     * @param ExceptionItem $item Reported error.
+     * @return string The diagnostic report for the selected terminal.
+     */
+    private function formatReport(ExceptionItem $item): string
+    {
         $ansi = $this->getAnsi();
         $report = $this->formatHeadline($item, $ansi);
         $causes = $this->terminalText($this->formatCauses($item));
@@ -114,6 +128,9 @@ final class CliHandler extends TextHandler implements HandlerInterface
      */
     public function getSmallErrorMessage(ExceptionItem|Throwable $exception): string
     {
+        if ($this->production) {
+            return ProductionRenderer::message();
+        }
         $item = $exception instanceof Throwable ? new ExceptionItem($exception) : $exception;
         return $this->formatHeadline($item, $this->getAnsi());
     }
@@ -235,6 +252,9 @@ final class CliHandler extends TextHandler implements HandlerInterface
      */
     private function terminalText(string $text): string
     {
+        if (preg_match('//u', $text) !== 1) {
+            $text = htmlspecialchars_decode(htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8'), ENT_NOQUOTES);
+        }
         return preg_replace('/[\x00-\x08\x0B-\x1F\x7F]|\xC2[\x80-\x9F]/', '', $text) ?? $text;
     }
 

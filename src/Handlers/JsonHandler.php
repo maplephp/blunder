@@ -19,7 +19,7 @@ namespace MaplePHP\Blunder\Handlers;
 
 use MaplePHP\Blunder\ExceptionItem;
 use MaplePHP\Blunder\Interfaces\HandlerInterface;
-use MaplePHP\Blunder\Support\ErrorResponse;
+use MaplePHP\Blunder\Support\HttpStatusResolver;
 use RuntimeException;
 
 final class JsonHandler extends AbstractHandler implements HandlerInterface
@@ -57,20 +57,34 @@ final class JsonHandler extends AbstractHandler implements HandlerInterface
     #[\Override]
     protected function formatException(ExceptionItem $exception): string
     {
-        $throwable = $exception->getException();
-        $trace = $this->enabledTraceLines ? $exception->getTrace($this->getMaxTraceLevel()) : [];
+        $original = $this->jsonApi ? $this->getHttp()->response()->getStatusCode() : 500;
+        return $this->formatForStatus($exception, HttpStatusResolver::resolve($exception->getException(), $original));
+    }
+
+    /**
+     * Format the JSON document with the same status selected for HTTP emission.
+     * @param ExceptionItem $item Error data to format.
+     * @param int $status Effective HTTP status for the JSON:API error object.
+     * @return string Serialized JSON document.
+     * @throws RuntimeException If the error data cannot be encoded as JSON.
+     */
+    #[\Override]
+    protected function formatForStatus(ExceptionItem $item, int $status): string
+    {
+        $throwable = $item->getException();
+        $trace = $this->enabledTraceLines ? $item->getTrace($this->getMaxTraceLevel()) : [];
 
         $report = [
-            "status" => $exception->getStatus(),
+            "status" => $item->getStatus(),
             "message" => $throwable->getMessage(),
-            "flag" => $exception->getSeverityConstant(),
+            "flag" => $item->getSeverityConstant(),
             "file" => $throwable->getFile(),
             "line" => $throwable->getLine(),
             "code" => $throwable->getCode(),
             "trace" => $trace,
         ];
         $previous = [];
-        foreach ($exception->getPreviousExceptions() as $cause) {
+        foreach ($item->getPreviousExceptions() as $cause) {
             $previous[] = [
                 'type' => $cause::class,
                 'message' => $cause->getMessage(),
@@ -92,9 +106,9 @@ final class JsonHandler extends AbstractHandler implements HandlerInterface
                 $meta['previous'] = $previous;
             }
             $report = ['errors' => [[
-                'status' => (string) ErrorResponse::status($this->getHttp()->response()->getStatusCode()),
+                'status' => (string)$status,
                 'code' => (string) $report['code'],
-                'title' => $exception->getSeverityTitle(),
+                'title' => $item->getSeverityTitle(),
                 'detail' => $report['message'],
                 'meta' => $meta,
             ]]];

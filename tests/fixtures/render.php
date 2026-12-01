@@ -23,7 +23,7 @@ $message = match ($mode) {
     'markup' => 'example <b>&</b>',
     'invalid-utf8' => "broken \xFF text",
     'xml-content' => "literal <tag>&\"'\x00\x01\xFF\u{FFFE}",
-    'terminal-control' => "terminal \x1b[31mred\r report",
+    'terminal-control' => "terminal \x1b[31mred\r report \x9B",
     default => 'example error',
 };
 

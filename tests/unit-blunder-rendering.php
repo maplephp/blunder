@@ -69,7 +69,8 @@ group('XML is parseable with literal text, substituted invalid characters and gr
 group('CLI reports use the selected stream, shorten paths and show optional code excerpts', static function (TestCase $case) {
     [$exit, $stdout, $stderr] = ProcessFixture::run('render.php', 'cli', 'terminal-control', 'stderr', 'excerpt');
     $case->expect([$exit, $stdout])->isEqualTo([0, ''])->validate();
-    $case->expect(str_contains($stderr, 'terminal [31mred report') && !str_contains($stderr, "\x1b") && !str_contains($stderr, "\r"))
+    $case->expect(str_contains($stderr, 'terminal [31mred report') && !str_contains($stderr, "\x1b") &&
+        !str_contains($stderr, "\r") && !str_contains($stderr, "\x9B"))
         ->isTrue()->validate();
     $case->expect(str_contains($stderr, 'File: tests/fixtures/render.php:'))->isTrue()->validate();
     $case->expect(str_contains($stderr, 'Code excerpt:') && preg_match('/^> \d+ \| /m', $stderr) === 1)->isTrue()->validate();

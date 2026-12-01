@@ -29,6 +29,8 @@ $_SESSION = ['context' => ['SeSsIoN_Id' => 'session-secret-value', 'state' => 's
 $_COOKIE = [];
 $_FILES = [];
 $_POST = [];
+putenv('BLUNDER_FIXTURE_PRIVATE_KEY=process-env-credential');
+putenv('BLUNDER_FIXTURE_DETECTION_ONLY=process-env-not-a-display-field');
 
 $unknown = new class implements JsonSerializable {
     public function __toString(): string
@@ -87,6 +89,7 @@ $context = [
     '"><markup-key>' => '<unsafe-value>',
     'nested' => ['a' => ['PRIVATE-field' => 'custom-secret-value', 'text' => "malformed \xFF text"]],
     'opaque' => $unknown,
+    'processAlias' => 'prefix-process-env-credential-suffix',
     'sourceSecret' => 'redacted-source-text',
 ];
 if ($mode === 'overflow') {

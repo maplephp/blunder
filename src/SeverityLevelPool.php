@@ -24,6 +24,10 @@ use MaplePHP\Blunder\Enums\BlunderErrorType;
 
 final class SeverityLevelPool
 {
+    private const MAX_DEPRECATION_ENTRIES = 100;
+    private const MAX_DEPRECATION_MESSAGE_BYTES = 1024;
+    private const MAX_DEPRECATION_FILE_BYTES = 4096;
+
     /** @var array<array-key, int> */
     private array $allowedSeverityTypes = [];
 
@@ -34,6 +38,12 @@ final class SeverityLevelPool
     private array $silenceRules = [];
 
     private ?Closure $redirectCall = null;
+    private bool $collectDeprecations = false;
+    private int $deprecationTotal = 0;
+    private int $deprecationOverflow = 0;
+
+    /** @var array<string, array{severity: int, message: string, file: string, line: int, count: int}> */
+    private array $deprecationEntries = [];
 
     /**
      * Initialize a pool of severities to handle.
@@ -153,6 +163,69 @@ final class SeverityLevelPool
     public function getRedirectCall(): ?Closure
     {
         return $this->redirectCall;
+    }
+
+    /**
+     * Collect eligible PHP deprecations instead of sending them to the renderer.
+     * Configure this alongside the severity and redirect rules. Turning it off keeps earlier summaries.
+     * @param bool $collect True to collect PHP and user deprecations, which is the default when called.
+     * @return self The updated severity pool.
+     */
+    public function collectDeprecations(bool $collect = true): self
+    {
+        $this->collectDeprecations = $collect;
+        return $this;
+    }
+
+    /**
+     * Count a deprecation after severity, suppression and explicit redirect decisions have been applied.
+     * @param ExceptionItem $item Reported error eligible for collection.
+     * @return bool Whether the collector consumed the diagnostic, including overflow.
+     * @internal
+     */
+    public function recordDeprecation(ExceptionItem $item): bool
+    {
+        $severity = $item->getMask();
+        if (!$this->collectDeprecations || ($severity !== E_DEPRECATED && $severity !== E_USER_DEPRECATED)) {
+            return false;
+        }
+
+        $error = $item->getException();
+        $message = $error->getMessage();
+        $file = $error->getFile();
+        $line = $error->getLine();
+        // Use the full diagnostic as the key without retaining unbounded messages or paths.
+        $key = $severity . ':' . $line . ':' . hash('sha256', $file) . hash('sha256', $message);
+        $this->deprecationTotal++;
+        if (isset($this->deprecationEntries[$key])) {
+            $this->deprecationEntries[$key]['count']++;
+        } elseif (count($this->deprecationEntries) < self::MAX_DEPRECATION_ENTRIES) {
+            $this->deprecationEntries[$key] = [
+                'severity' => $severity,
+                'message' => substr($message, 0, self::MAX_DEPRECATION_MESSAGE_BYTES),
+                'file' => substr($file, 0, self::MAX_DEPRECATION_FILE_BYTES),
+                'line' => $line,
+                'count' => 1,
+            ];
+        } else {
+            $this->deprecationOverflow++;
+        }
+        return true;
+    }
+
+    /**
+     * Read the deprecations collected by this severity pool in order of first occurrence.
+     * @return array{total: int, entries: list<array{severity: int, message: string, file: string, line: int, count: int}>, overflow: int}
+     *     Counts for up to 100 distinct diagnostics, with messages limited to 1024 bytes and paths to 4096 bytes.
+     *     Total includes every collected occurrence. Overflow counts occurrences outside the retained entries.
+     */
+    public function getDeprecations(): array
+    {
+        return [
+            'total' => $this->deprecationTotal,
+            'entries' => array_values($this->deprecationEntries),
+            'overflow' => $this->deprecationOverflow,
+        ];
     }
 
     /**

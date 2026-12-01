@@ -58,7 +58,7 @@ trait HtmlHelperTrait
     /**
      * Render one code block and its source location.
      *
-     * @param array $data Source path, call information, optional comment and stable frame ID.
+     * @param array $data Source path, call information, optional comment and editor URI, and stable frame ID.
      * @param string $code Escaped source markup or the unavailable-source message.
      * @param int $index Position in display order. The first block is visible initially.
      * @return string HTML for the block.
@@ -72,11 +72,16 @@ trait HtmlHelperTrait
         $path = $this->escapeHtml((string)($data['file'] ?? ''));
         $comment = $this->escapeHtml((string)($data['comment'] ?? ''));
         $commentBlock = $comment !== '' ? '<div class="text-sm">' . $comment . '</div>' : '';
+        $editorUri = $data['editorUri'] ?? null;
+        $editorLink = is_string($editorUri)
+            ? '<div class="text-sm"><a rel="noreferrer" href="' . $this->escapeHtml($editorUri) . '">Open in editor</a></div>'
+            : '';
         $active = $index === 0 ? ' show' : '';
 
         return '<div id="' . $id . '" class="code-block vcard-1 border-bottom' . $active . '">
             <div class="text-sm color-darkgreen mb-5">' . $class . $functionName . '</div>
             <div class="text-sm color-grey">' . $path . '</div>
+            ' . $editorLink . '
             ' . $commentBlock . '
             <pre>' . $code . '</pre>
         </div>';
@@ -278,20 +283,40 @@ trait HtmlHelperTrait
     }
 
     /**
+     * Render a plain-text suggestion below the current exception.
+     *
+     * @param string|null $solution Suggested action, or null when no provider has an answer.
+     * @param Closure(string): string $scrub Removes credentials from the display text.
+     * @return string Escaped HTML section or an empty string.
+     */
+    protected function getSolutionBlock(?string $solution, Closure $scrub): string
+    {
+        return $solution === null ? ''
+            : '<section class="vcard-1 border-bottom"><h2 class="headline-3">Possible solution</h2><p>'
+                . $this->escapeHtml($scrub($solution)) . '</p></section>';
+    }
+
+    /**
      * Render source previews for the same frames shown in navigation.
      *
      * @param FrameCollection|array<int, TraceRow> $trace Frames to inspect in display order.
      * @param (Closure(string): string)|null $scrub Optional removal of credentials from source and frame labels.
+     * @param (Closure(Frame): (string|null))|null $editorLink Optional callback to resolve a safe editor URI for a frame.
      * @return list<string> HTML blocks, with an unavailable-source message when a frame cannot be read.
      */
-    final protected function getTraceCodeBlock(FrameCollection|array $trace, ?Closure $scrub = null): array
-    {
+    final protected function getTraceCodeBlock(
+        FrameCollection|array $trace,
+        ?Closure $scrub = null,
+        ?Closure $editorLink = null
+    ): array {
         $frames = is_array($trace) ? FrameCollection::fromTrace($trace) : $trace;
         $blocks = [];
         foreach ($frames as $index => $frame) {
             $lines = $frame->getSource();
             $code = $lines === [] ? 'Source unavailable.' : $this->renderSource($lines, $frame->line ?? 0, $scrub);
-            $blocks[] = $this->getCodeBlock($this->getFrameData($frame, $scrub), $code, $index);
+            $data = $this->getFrameData($frame, $scrub);
+            $data['editorUri'] = $editorLink?->__invoke($frame);
+            $blocks[] = $this->getCodeBlock($data, $code, $index);
         }
         return $blocks;
     }

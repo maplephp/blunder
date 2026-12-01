@@ -47,9 +47,17 @@ final class SilentHandler extends TextHandler implements HandlerInterface
     #[\Override]
     protected function formatException(ExceptionItem $exception): ?string
     {
-        if ($this->showFatalErrors && ($exception->isLevelFatal() || $exception->getStatus() === "error")) {
-            return parent::formatException($exception);
-        }
-        return null;
+        return $this->willFormatError($exception) ? parent::formatException($exception) : null;
+    }
+
+    /**
+     * Decide whether this silent handler should format a fatal error in development.
+     * @param ExceptionItem $item Reported error.
+     * @return bool True only when fatal output is enabled and the error should be displayed.
+     */
+    #[\Override]
+    protected function willFormatError(ExceptionItem $item): bool
+    {
+        return $this->showFatalErrors && ($item->isLevelFatal() || $item->getStatus() === 'error');
     }
 }

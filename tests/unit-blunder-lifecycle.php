@@ -30,7 +30,7 @@ group('The real E_USER_ERROR constant has a severity name', static function (Tes
 
 group('Redirected handlers honor the configured exit code regardless of configuration order', static function (TestCase $case) {
     $case->expect(ProcessFixture::run('redirect-handler.php', 'replace-and-exit'))
-        ->isEqualTo([23, 'replacement handled warning' . PHP_EOL, ''])->validate();
+        ->isEqualTo([23, 'replacement handled warning' . PHP_EOL . '["event","redirected warning",' . E_USER_WARNING . ',true]' . PHP_EOL, ''])->validate();
     $case->expect(ProcessFixture::run('redirect-handler.php', 'reverse'))
         ->isEqualTo([0, 'continued' . PHP_EOL, ''])->validate();
     [$exit, $stdout, $stderr] = ProcessFixture::run('redirect-handler.php', 'replace');

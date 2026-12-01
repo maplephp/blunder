@@ -49,14 +49,22 @@ final class Redactor
      * @param mixed $session Array of session values, or any unavailable/non-array session representation.
      * @param array<array-key, mixed> $environment Explicitly populated environment values.
      * @param array<array-key, mixed> $context Additional diagnostic fields.
-     * @return array{sections: array<string, array<array-key, mixed>>, scrub: Closure(string): string}
+     * @param array<string, string> $processEnvironment Additional environment values for credential detection only.
+     * @param list<array{name: string, rows: array<array-key, mixed>}> $tables Additional diagnostic tables.
+     * @return array{
+     *     sections: array<string, array<array-key, mixed>>,
+     *     tables: list<array{name: string, rows: array<array-key, mixed>}>,
+     *     scrub: Closure(string): string
+     * }
      *     Display sections and a function that removes the same secrets from diagnostic text.
      */
     public function prepareRequest(
         ServerRequestInterface $request,
         mixed $session = [],
         array $environment = [],
-        array $context = []
+        array $context = [],
+        array $processEnvironment = [],
+        array $tables = []
     ): array {
         $uri = $request->getUri();
         $sections = [
@@ -85,13 +93,20 @@ final class Redactor
         }
 
         // Scan credentials before formatting any section because the server can duplicate request values.
+        $remaining = self::MAX_ENTRIES;
+        $this->collect($processEnvironment, '', false, 0, $remaining, $secrets, $complete);
         foreach ($sections as $section => $fields) {
             $remaining = self::MAX_ENTRIES;
             $this->collect($fields, '', $section === 'COOKIE', 0, $remaining, $secrets, $complete);
         }
+        foreach ($tables as $table) {
+            $remaining = self::MAX_ENTRIES;
+            $this->collect($table['rows'], $table['name'], false, 0, $remaining, $secrets, $complete);
+        }
         if (!$complete) {
             return [
                 'sections' => ['Context' => ['Details' => '[omitted because the request exceeded diagnostic limits]']],
+                'tables' => [],
                 'scrub' => static fn (string $value): string => $value === '' ? '' : self::HIDDEN,
             ];
         }
@@ -106,9 +121,23 @@ final class Redactor
             $remaining = self::MAX_ENTRIES;
             $sections[$section] = $this->sanitizeMap($fields, $section === 'COOKIE', 0, $remaining, $secrets, $replacements);
         }
+        foreach ($tables as &$table) {
+            $remaining = self::MAX_ENTRIES;
+            $table['rows'] = $this->sanitizeMap(
+                $table['rows'],
+                $this->isSensitive($table['name']),
+                0,
+                $remaining,
+                $secrets,
+                $replacements
+            );
+            $table['name'] = $this->scrub($table['name'], $secrets, $replacements);
+        }
+        unset($table);
 
         return [
             'sections' => $sections,
+            'tables' => $tables,
             'scrub' => fn (string $value): string => $this->scrub($value, $secrets, $replacements),
         ];
     }
@@ -328,9 +357,10 @@ final class Redactor
                 $target = explode('?', $uriParts[0], 2);
                 $query = $target[1] ?? null;
                 $location = $target[0];
-                return $this->scrub($location, $secrets, $replacements)
+                $uri = $this->scrub($location, $secrets, $replacements)
                     . ($query === null ? '' : '?' . $this->sanitizeQuery($query, $secrets, $replacements))
                     . ($fragment === null ? '' : '#' . $this->scrub($fragment, $secrets, $replacements));
+                return strlen($uri) > self::MAX_TEXT_BYTES ? self::TRUNCATED : $uri;
             }
             if ($this->isQueryKey($key)) {
                 return $this->sanitizeQuery($value, $secrets, $replacements);
@@ -453,7 +483,8 @@ final class Redactor
             $key = $this->scrub($key, $secrets, $replacements);
             $parts[] = $hasValue ? $key . '=' . ($hidden ? self::HIDDEN : $this->scrub($value, $secrets, $replacements)) : $key;
         }
-        return implode('&', $parts);
+        $display = implode('&', $parts);
+        return strlen($display) > self::MAX_TEXT_BYTES ? self::TRUNCATED : $display;
     }
 
     /**
@@ -473,9 +504,19 @@ final class Redactor
             return self::HIDDEN;
         }
         $scrubbed = strtr($value, $replacements);
-        $decoded = rawurldecode($scrubbed);
-        if ($decoded !== $scrubbed && strtr($decoded, $replacements) !== $decoded) {
-            return self::HIDDEN;
+        if (strlen($scrubbed) > self::MAX_TEXT_BYTES) {
+            return self::TRUNCATED;
+        }
+        $encoded = $scrubbed;
+        for ($round = 0; $round < 2; $round++) {
+            $decoded = rawurldecode($encoded);
+            if ($decoded === $encoded) {
+                break;
+            }
+            if (strtr($decoded, $replacements) !== $decoded) {
+                return self::HIDDEN;
+            }
+            $encoded = $decoded;
         }
         return $scrubbed;
     }

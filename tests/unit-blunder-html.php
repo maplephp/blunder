@@ -30,7 +30,7 @@ group('HTML context redacts credentials, short values, URI copies and values in 
     foreach (['url-credential', 'uri-account', 'uri-credential', 'another-account', 'another-credential',
         'header-token-value', 'header-only-secret', 'referer-secret', 'server-secret-value', 'environment-secret-value',
         'session-secret-value', 'body-secret-value', 'cookie-secret-value', 'custom-secret-value', 'redacted-source-text',
-        'alias-79-end', '%37%39'] as $secret) {
+        'alias-79-end', '%37%39', 'process-env-credential', 'process-env-not-a-display-field'] as $secret) {
         $case->expect(str_contains($html, $secret))->isFalse()->validate($secret);
     }
     foreach (['view=readable', 'https://example.test/action?', 'query-readable', 'body-readable', 'session-readable',

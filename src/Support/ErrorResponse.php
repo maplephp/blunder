@@ -43,6 +43,7 @@ final class ErrorResponse
      * @param string $content Formatted error body.
      * @param string $contentType Media type, with its charset when applicable.
      * @param int|null $status Explicit status, taking precedence over the existing status.
+     * @param bool $production True to replace a custom reason phrase with the standard status phrase.
      * @return ResponseInterface Prepared response with its own rewound body.
      * @throws RuntimeException If the formatted content cannot be written in full.
      */
@@ -50,10 +51,12 @@ final class ErrorResponse
         ResponseInterface $source,
         string $content,
         string $contentType,
-        ?int $status = null
+        ?int $status = null,
+        bool $production = false
     ): ResponseInterface {
         $originalStatus = $source->getStatusCode();
         $status ??= self::status($originalStatus);
+        $reason = $production ? (Response::PHRASE[$status] ?? ProductionRenderer::message($status)) : null;
         $body = new Stream(Stream::TEMP);
         if ($body->write($content) !== strlen($content)) {
             throw new RuntimeException('Could not write the complete error response.');
@@ -66,13 +69,13 @@ final class ErrorResponse
                 $body,
                 new Headers($source->getHeaders()),
                 $status,
-                $status === $originalStatus ? $source->getReasonPhrase() : null,
+                $reason ?? ($status === $originalStatus ? $source->getReasonPhrase() : null),
                 $source->getProtocolVersion()
             );
         } else {
             $response = $source->withBody($body);
-            if ($status !== $originalStatus) {
-                $response = $response->withStatus($status);
+            if ($status !== $originalStatus || $reason !== null) {
+                $response = $response->withStatus($status, $reason ?? '');
             }
         }
 
